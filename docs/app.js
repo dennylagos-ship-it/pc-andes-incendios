@@ -265,57 +265,69 @@ function renderMapLayers(data) {
       .addTo(stationsLayer);
   }
 
-  // Dibujar polígonos irregulares de perímetro por clúster cuando hay múltiples focos cercanos
-  const clusters = clusterHotspots(data.hotspots, 4.5);
+  // Agrupar detecciones FIRMS cercanas y dibujar el contorno de cada zona de detección
+  const clusters = clusterHotspots(data.hotspots, 5.5);
   for (const group of clusters) {
-    if (group.length >= 3) {
-      const expandedPts = [];
+    const maxRisk = group.some((g) => g.risk.level === "Extremo")
+      ? "Extremo"
+      : group.some((g) => g.risk.level === "Alto")
+      ? "Alto"
+      : group.some((g) => g.risk.level === "Moderado")
+      ? "Moderado"
+      : "Bajo";
+    const zoneColor = riskColor(maxRisk);
+    const totalClusterHa = group.reduce((s, g) => s + g.area_ha, 0).toFixed(1);
+
+    if (group.length >= 2) {
+      // Margen de ~450m alrededor de cada punto para que el contorno abrace toda la zona FIRMS
+      const paddedPts = [];
       for (const pt of group) {
-        expandedPts.push(...buildWindPlumePolygon(pt.lat, pt.lon, pt.weather.wind_to_deg, pt.weather.wind_speed_kmh, pt.area_ha));
+        for (const deg of [0, 60, 120, 180, 240, 300]) {
+          paddedPts.push(destinationPoint(pt.lat, pt.lon, deg, 0.45));
+        }
       }
-      const hull = convexHull(expandedPts);
-      const maxRisk = group.some((g) => g.risk.level === "Extremo" || g.risk.level === "Alto")
-        ? "Alto"
-        : "Moderado";
-      const totalClusterHa = group.reduce((s, g) => s + g.area_ha, 0).toFixed(1);
-      L.polygon(hull, {
-        color: riskColor(maxRisk),
-        weight: 1.5,
-        opacity: 0.85,
-        fillColor: riskColor(maxRisk),
-        fillOpacity: 0.22,
-      })
-        .bindTooltip(`Complejo de ${group.length} focos • ~${totalClusterHa} ha`)
-        .addTo(hotspotsLayer);
+      const contour = convexHull(paddedPts);
+      const contourPoly = L.polygon(contour, {
+        color: zoneColor,
+        weight: 2.2,
+        opacity: 0.95,
+        fillColor: zoneColor,
+        fillOpacity: 0.08,
+      }).addTo(hotspotsLayer);
+
+      contourPoly.bindTooltip(
+        `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
+      );
+      contourPoly.bindPopup(buildHotspotPopup(group[0]));
+    } else {
+      // Foco aislado: contorno de celda VIIRS (~375m) sin relleno pesado
+      const pt = group[0];
+      const cellContour = [
+        destinationPoint(pt.lat, pt.lon, 315, 0.32),
+        destinationPoint(pt.lat, pt.lon, 45, 0.32),
+        destinationPoint(pt.lat, pt.lon, 135, 0.32),
+        destinationPoint(pt.lat, pt.lon, 225, 0.32),
+      ];
+      const cellPoly = L.polygon(cellContour, {
+        color: zoneColor,
+        weight: 1.8,
+        opacity: 0.9,
+        fillColor: zoneColor,
+        fillOpacity: 0.1,
+      }).addTo(hotspotsLayer);
+      cellPoly.bindPopup(buildHotspotPopup(pt));
     }
   }
 
   data.hotspots.forEach((h, idx) => {
     const color = riskColor(h.risk.level);
 
-    // Polígono de frente de fuego asimétrico orientado según la dirección del viento
-    const plume = buildWindPlumePolygon(
-      h.lat,
-      h.lon,
-      h.weather.wind_to_deg,
-      h.weather.wind_speed_kmh,
-      h.area_ha
-    );
-    const poly = L.polygon(plume, {
-      color,
-      weight: 1.2,
-      opacity: 0.75,
-      fillColor: color,
-      fillOpacity: 0.35,
-    }).addTo(hotspotsLayer);
-    poly.bindPopup(buildHotspotPopup(h));
-
-    // Marcador romboidal exacto del píxel satelital (sin círculos)
+    // Punto exacto de detección FIRMS dentro del contorno de la zona
     const fireIcon = L.divIcon({
       className: "fire-diamond-icon",
-      html: `<div style="width:9px;height:9px;background:${color};border:1px solid #fff;transform:rotate(45deg);box-shadow:0 0 6px ${color};"></div>`,
-      iconSize: [9, 9],
-      iconAnchor: [4, 4],
+      html: `<div style="width:7px;height:7px;background:${color};border:1px solid #fff;transform:rotate(45deg);"></div>`,
+      iconSize: [7, 7],
+      iconAnchor: [3, 3],
     });
     const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
     marker.bindPopup(buildHotspotPopup(h));

@@ -252,43 +252,55 @@ async def fetch_open_meteo(client: httpx.AsyncClient, lat: float, lon: float) ->
 async def fetch_firms_hotspots(
     client: httpx.AsyncClient,
     map_key: str,
-    days: int = 2,
+    days: int = 3,
 ) -> tuple[list[dict[str, Any]], str | None]:
     bbox_str = f"{ANDES_BBOX['west']},{ANDES_BBOX['south']},{ANDES_BBOX['east']},{ANDES_BBOX['north']}"
-    url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{map_key}/VIIRS_SNPP_NRT/{bbox_str}/{days}"
-    try:
-        resp = await client.get(url, timeout=10.0)
-        resp.raise_for_status()
-        text = resp.text.strip()
-        if not text or "Invalid" in text or "Error" in text[:80]:
-            return [], f"Respuesta inválida de NASA FIRMS: {text[:120]}"
-        reader = csv.DictReader(io.StringIO(text))
-        items: list[dict[str, Any]] = []
-        for idx, row in enumerate(reader):
-            lat = float(row["latitude"])
-            lon = float(row["longitude"])
-            frp = float(row.get("frp") or 10.0)
-            acq_date = row.get("acq_date", "")
-            acq_time = row.get("acq_time", "").zfill(4)
-            acq_dt = f"{acq_date} {acq_time[:2]}:{acq_time[2:]} UTC".strip()
-            items.append(
-                {
-                    "id": f"firms-{idx}",
-                    "lat": lat,
-                    "lon": lon,
-                    "state": infer_andean_state(lat, lon),
-                    "zone": f"Detección VIIRS ({lat:.3f}, {lon:.3f})",
-                    "brightness": float(row.get("bright_ti4") or 320.0),
-                    "frp": round(frp, 1),
-                    "confidence": row.get("confidence", "nominal"),
-                    "satellite": f"VIIRS {row.get('satellite', 'SNPP')}",
-                    "acq_datetime": acq_dt,
-                    "cluster_pixels": 1,
-                }
-            )
-        return items, None
-    except Exception as exc:
-        return [], f"No se pudo consultar NASA FIRMS: {exc}"
+    sources = ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "VIIRS_SNPP_NRT"]
+    items: list[dict[str, Any]] = []
+    any_ok = False
+    last_err: str | None = None
+
+    for src in sources:
+        url = f"https://firms.modaps.eosdis.nasa.gov/api/area/csv/{map_key}/{src}/{bbox_str}/{days}"
+        try:
+            resp = await client.get(url, timeout=10.0)
+            resp.raise_for_status()
+            text = resp.text.strip()
+            if not text or "Invalid" in text or "Error" in text[:80]:
+                last_err = f"Respuesta inválida de NASA FIRMS ({src}): {text[:120]}"
+                continue
+            any_ok = True
+            reader = csv.DictReader(io.StringIO(text))
+            for idx, row in enumerate(reader):
+                lat = float(row["latitude"])
+                lon = float(row["longitude"])
+                frp = float(row.get("frp") or 10.0)
+                acq_date = row.get("acq_date", "")
+                acq_time = row.get("acq_time", "").zfill(4)
+                acq_dt = f"{acq_date} {acq_time[:2]}:{acq_time[2:]} UTC".strip()
+                items.append(
+                    {
+                        "id": f"firms-{src}-{idx}",
+                        "lat": lat,
+                        "lon": lon,
+                        "state": infer_andean_state(lat, lon),
+                        "zone": f"Detección {src.replace('_NRT', '')} ({lat:.3f}, {lon:.3f})",
+                        "brightness": float(row.get("bright_ti4") or 320.0),
+                        "frp": round(frp, 1),
+                        "confidence": row.get("confidence", "nominal"),
+                        "satellite": f"{row.get('satellite', src.replace('_NRT', ''))}",
+                        "acq_datetime": acq_dt,
+                        "sort_key": f"{acq_date}{acq_time}",
+                        "cluster_pixels": 1,
+                    }
+                )
+        except Exception as exc:
+            last_err = f"No se pudo consultar NASA FIRMS ({src}): {exc}"
+
+    if not any_ok:
+        return [], last_err
+    items.sort(key=lambda x: x.get("sort_key", ""), reverse=True)
+    return items[:80], None
 
 
 @app.get("/")

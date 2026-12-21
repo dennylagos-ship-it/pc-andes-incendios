@@ -447,7 +447,13 @@ function computeFireRisk(tempC, humidityPct, windKmh, frp) {
   return { score: Math.min(score, 100), level };
 }
 
+const weatherGridCache = new Map();
+
 async function fetchOpenMeteoClient(lat, lon) {
+  const gridKey = `${lat.toFixed(1)},${lon.toFixed(1)}`;
+  if (weatherGridCache.has(gridKey)) {
+    return weatherGridCache.get(gridKey);
+  }
   const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,wind_speed_10m,wind_direction_10m&timezone=America/Caracas`;
   try {
     const r = await fetch(url);
@@ -456,7 +462,7 @@ async function fetchOpenMeteoClient(lat, lon) {
     const cur = json.current || {};
     const windFrom = Number(cur.wind_direction_10m ?? 65);
     const windTo = (windFrom + 180) % 360;
-    return {
+    const result = {
       temperature_c: Math.round(Number(cur.temperature_2m ?? 24) * 10) / 10,
       humidity_pct: Math.round(Number(cur.relative_humidity_2m ?? 50)),
       wind_speed_kmh: Math.round(Number(cur.wind_speed_10m ?? 14) * 10) / 10,
@@ -466,6 +472,8 @@ async function fetchOpenMeteoClient(lat, lon) {
       wind_to_cardinal: windCardinal(windTo),
       weather_source: "Open-Meteo (Tiempo real)",
     };
+    weatherGridCache.set(gridKey, result);
+    return result;
   } catch {
     return {
       temperature_c: lat > 8.6 ? 26.5 : 24.0,
@@ -487,41 +495,63 @@ function inferState(lat, lon) {
 }
 
 async function fetchFirmsClient(mapKey) {
-  const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(mapKey)}/VIIRS_SNPP_NRT/-72.55,7.35,-70.00,9.95/2`;
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-  const text = (await resp.text()).trim();
-  if (!text || text.startsWith("Invalid") || text.startsWith("Error")) {
-    throw new Error(text.slice(0, 100) || "Respuesta inválida de FIRMS");
+  const sources = ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "VIIRS_SNPP_NRT"];
+  const allItems = [];
+  let anySuccess = false;
+  let lastError = "";
+
+  await Promise.all(
+    sources.map(async (src) => {
+      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(mapKey)}/${src}/-72.55,7.35,-70.00,9.95/3`;
+      try {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const text = (await resp.text()).trim();
+        if (!text || text.startsWith("Invalid") || text.startsWith("Error")) {
+          throw new Error(text.slice(0, 100) || "Respuesta inválida de FIRMS");
+        }
+        anySuccess = true;
+        const lines = text.split(/\r?\n/);
+        if (lines.length < 2) return;
+        const headers = lines[0].split(",");
+        const idx = (name) => headers.indexOf(name);
+        for (let i = 1; i < lines.length; i++) {
+          if (!lines[i].trim()) continue;
+          const cols = lines[i].split(",");
+          const lat = parseFloat(cols[idx("latitude")]);
+          const lon = parseFloat(cols[idx("longitude")]);
+          if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
+          const frp = parseFloat(cols[idx("frp")] || "10") || 10;
+          const acqDate = cols[idx("acq_date")] || "";
+          const acqTime = (cols[idx("acq_time")] || "").padStart(4, "0");
+          allItems.push({
+            id: `firms-${src}-${i}`,
+            lat,
+            lon,
+            state: inferState(lat, lon),
+            zone: `Detección ${src.replace("_NRT", "")} (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
+            brightness: parseFloat(cols[idx("bright_ti4")] || "320") || 320,
+            frp: Math.round(frp * 10) / 10,
+            confidence: cols[idx("confidence")] || "nominal",
+            satellite: cols[idx("satellite")] || src.replace("_NRT", ""),
+            acq_datetime: `${acqDate} ${acqTime.slice(0, 2)}:${acqTime.slice(2)} UTC`.trim(),
+            sort_key: `${acqDate}${acqTime}`,
+            cluster_pixels: 1,
+          });
+        }
+      } catch (err) {
+        lastError = err.message;
+      }
+    })
+  );
+
+  if (!anySuccess) {
+    throw new Error(lastError || "Error consultando NASA FIRMS");
   }
-  const lines = text.split(/\r?\n/);
-  const headers = lines[0].split(",");
-  const idx = (name) => headers.indexOf(name);
-  const items = [];
-  for (let i = 1; i < lines.length; i++) {
-    if (!lines[i].trim()) continue;
-    const cols = lines[i].split(",");
-    const lat = parseFloat(cols[idx("latitude")]);
-    const lon = parseFloat(cols[idx("longitude")]);
-    if (Number.isNaN(lat) || Number.isNaN(lon)) continue;
-    const frp = parseFloat(cols[idx("frp")] || "10") || 10;
-    const acqDate = cols[idx("acq_date")] || "";
-    const acqTime = (cols[idx("acq_time")] || "").padStart(4, "0");
-    items.push({
-      id: `firms-${i}`,
-      lat,
-      lon,
-      state: inferState(lat, lon),
-      zone: `Detección VIIRS (${lat.toFixed(3)}, ${lon.toFixed(3)})`,
-      brightness: parseFloat(cols[idx("bright_ti4")] || "320") || 320,
-      frp: Math.round(frp * 10) / 10,
-      confidence: cols[idx("confidence")] || "nominal",
-      satellite: `VIIRS ${cols[idx("satellite")] || "SNPP"}`,
-      acq_datetime: `${acqDate} ${acqTime.slice(0, 2)}:${acqTime.slice(2)} UTC`.trim(),
-      cluster_pixels: 1,
-    });
-  }
-  return items;
+
+  // Ordenar por detección más reciente y limitar a 80 focos para mantener el mapa fluido
+  allItems.sort((a, b) => b.sort_key.localeCompare(a.sort_key));
+  return allItems.slice(0, 80);
 }
 
 async function buildStaticMonitorData(mode, firmsKey, stateFilter) {

@@ -315,7 +315,9 @@ async def get_monitor_data(
     Devuelve focos de calor, clima en tiempo real, área afectada estimada (ha)
     y métricas agregadas para la Zona Andina de Venezuela.
     """
-    effective_key = (firms_key or os.getenv("FIRMS_MAP_KEY") or "").strip()
+    effective_key = (
+        firms_key or os.getenv("FIRMS_MAP_KEY") or "c425f3ee9b76efabbecf370a62d743f3"
+    ).strip()
     source_mode = "simulation"
     warning: str | None = None
     raw_hotspots: list[dict[str, Any]] = []

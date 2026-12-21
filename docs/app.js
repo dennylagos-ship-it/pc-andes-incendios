@@ -697,17 +697,17 @@ const MAIN_TOWNS = [
   { name: "Carache", state: "Trujillo", lat: 9.6333, lon: -70.2333 },
 ];
 
+function nearestMainTowns(lat, lon, count = 3) {
+  return MAIN_TOWNS.map((town) => ({
+    ...town,
+    distance_km: Math.round(haversineKm(lat, lon, town.lat, town.lon) * 10) / 10,
+  }))
+    .sort((a, b) => a.distance_km - b.distance_km)
+    .slice(0, count);
+}
+
 function nearestMainTown(lat, lon) {
-  let closest = MAIN_TOWNS[0];
-  let best = Infinity;
-  for (const town of MAIN_TOWNS) {
-    const d = haversineKm(lat, lon, town.lat, town.lon);
-    if (d < best) {
-      best = d;
-      closest = town;
-    }
-  }
-  return { ...closest, distance_km: Math.round(best * 10) / 10 };
+  return nearestMainTowns(lat, lon, 1)[0];
 }
 
 function nearestProtectedArea(lat, lon) {
@@ -884,6 +884,7 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
         risk,
         nearest_protected: nearestProtectedArea(h.lat, h.lon),
         nearest_town: nearestMainTown(h.lat, h.lon),
+        nearest_towns: nearestMainTowns(h.lat, h.lon, 3),
       };
     })
   );
@@ -1534,31 +1535,35 @@ if (closeOverlayBtn && mapIncidentOverlay) {
 function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
   if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
 
-  const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
+  const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
   if (HAS_LEAFLET && map && distanceLineLayer) {
     distanceLineLayer.clearLayers();
-    L.polyline(
-      [
-        [hotspot.lat, hotspot.lon],
-        [townInfo.lat, townInfo.lon],
-      ],
-      {
-        color: "#fbbf24",
-        weight: 2.5,
-        dashArray: "6, 6",
-        opacity: 0.95,
-      }
-    ).addTo(distanceLineLayer);
+    const lineColors = ["#fbbf24", "#38bdf8", "#a78bfa"];
+    topTowns.forEach((townInfo, idx) => {
+      const lColor = lineColors[idx % lineColors.length];
+      L.polyline(
+        [
+          [hotspot.lat, hotspot.lon],
+          [townInfo.lat, townInfo.lon],
+        ],
+        {
+          color: lColor,
+          weight: idx === 0 ? 2.5 : 1.8,
+          dashArray: "6, 6",
+          opacity: idx === 0 ? 0.95 : 0.8,
+        }
+      ).addTo(distanceLineLayer);
 
-    const midLat = (hotspot.lat + townInfo.lat) / 2;
-    const midLon = (hotspot.lon + townInfo.lon) / 2;
-    const distLabel = L.divIcon({
-      className: "distance-mid-label",
-      html: `<div style="background:rgba(11,17,26,0.9);color:#fde68a;border:1px solid #fbbf24;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">${townInfo.distance_km} km a ${townInfo.name}</div>`,
-      iconSize: [0, 0],
-      iconAnchor: [45, 10],
+      const midLat = (hotspot.lat + townInfo.lat) / 2;
+      const midLon = (hotspot.lon + townInfo.lon) / 2;
+      const distLabel = L.divIcon({
+        className: "distance-mid-label",
+        html: `<div style="background:rgba(11,17,26,0.92);color:#f8fafc;border:1px solid ${lColor};border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;white-space:nowrap;">${idx + 1}. ${townInfo.name}: ${townInfo.distance_km} km</div>`,
+        iconSize: [0, 0],
+        iconAnchor: [45, 10],
+      });
+      L.marker([midLat, midLon], { icon: distLabel, interactive: false }).addTo(distanceLineLayer);
     });
-    L.marker([midLat, midLon], { icon: distLabel, interactive: false }).addTo(distanceLineLayer);
   }
 
   overlayTitleEl.textContent = `${hotspot.state} • ${hotspot.zone}`;
@@ -1567,10 +1572,11 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   // Bloque 1: Datos satelitales y meteorológicos del área seleccionada
   const satBlock = document.createElement("div");
   satBlock.className = "overlay-block";
+  const townsSummary = topTowns.map((t, i) => `${i + 1}) ${t.name} (${t.distance_km} km)`).join(" • ");
   const satLines = [
     `Superficie detectada: ~${areaHa} ha (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"}) • Riesgo ${hotspot.risk.level}`,
     `Clima: ${hotspot.weather.temperature_c} °C | ${hotspot.weather.humidity_pct}% HR | Viento ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}`,
-    `Poblado más cercano: ${townInfo.name} (${townInfo.distance_km} km)`,
+    `3 ciudades cercanas: ${townsSummary}`,
     `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
   ];
   for (const text of satLines) {
@@ -1971,15 +1977,16 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     currY += estHeight + 16;
   };
 
-  const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
+  const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
+  const townsLine = topTowns.map((t, i) => `${i + 1}. ${t.name} (${t.distance_km} km)`).join("  |  ");
   drawCard("RESUMEN DEL ÁREA AFECTADA Y CLIMA", [
     `Fecha de detección satelital: ${satDateLabel} (${hotspot.satellite || "VIIRS"})`,
     `Sector / Zona: ${hotspot.zone} (${hotspot.state})`,
     `Superficie afectada estimada: ${areaHa} hectáreas (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"} VIIRS)`,
-    `Nivel de riesgo de propagación: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)`,
-    `Temperatura: ${hotspot.weather.temperature_c} °C  |  Humedad: ${hotspot.weather.humidity_pct}%`,
+    `Nivel de riesgo: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)  |  Temp: ${hotspot.weather.temperature_c} °C  |  HR: ${hotspot.weather.humidity_pct}%`,
     `Viento: ${hotspot.weather.wind_speed_kmh} km/h hacia ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_to_deg}°)`,
-    `Poblado más cercano: ${townInfo.name} (${townInfo.distance_km} km)  |  A.P.: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
+    `3 ciudades cercanas: ${townsLine}`,
+    `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
   ], riskHex);
 
   if (matchingEvents && matchingEvents.length > 0) {
@@ -2284,6 +2291,7 @@ async function renderHistoricalDayOnMap(dayRow) {
         risk,
         nearest_protected: nearestProtectedArea(h.lat, h.lon),
         nearest_town: nearestMainTown(h.lat, h.lon),
+        nearest_towns: nearestMainTowns(h.lat, h.lon, 3),
       };
     })
   );
@@ -2617,8 +2625,11 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     doc.setFontSize(9.5);
     doc.setTextColor(70, 80, 95);
     const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
-    const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
-    doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Poblado cercano: ${townInfo.name} (${townInfo.distance_km} km)`, 14, y);
+    const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
+    const townsText = topTowns.map((t, i) => `${i + 1}) ${t.name} (${t.distance_km} km)`).join("  ");
+    doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
+    y += 4.5;
+    doc.text(`3 ciudades cercanas: ${townsText}`, 14, y);
     y += 5;
     doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);
     y += 8;

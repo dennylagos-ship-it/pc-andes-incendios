@@ -926,6 +926,29 @@ loadMonitorData();
 // ==========================================
 const STORAGE_KEY = "pc_andes_event_responses_v1";
 
+const FIREBASE_CONFIG = {
+  projectId: "pc-andes-incendios",
+  appId: "1:709367569733:web:79d9f0432a8b371c48722c",
+  storageBucket: "pc-andes-incendios.firebasestorage.app",
+  apiKey: "AIzaSyBWcYNbXKWAo8ZTLOMSZDdBOndyjOAKXO0",
+  authDomain: "pc-andes-incendios.firebaseapp.com",
+  messagingSenderId: "709367569733",
+};
+
+let firestoreDb = null;
+let firestoreEventsCache = null;
+
+if (typeof firebase !== "undefined") {
+  try {
+    if (!firebase.apps.length) {
+      firebase.initializeApp(FIREBASE_CONFIG);
+    }
+    firestoreDb = firebase.firestore();
+  } catch {
+    firestoreDb = null;
+  }
+}
+
 const DEFAULT_RESPONSE_EVENTS = [
   {
     id: "resp-1",
@@ -983,6 +1006,9 @@ const MUNICIPALITIES_BY_STATE = {
 };
 
 function loadResponseEvents() {
+  if (Array.isArray(firestoreEventsCache)) {
+    return firestoreEventsCache;
+  }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return DEFAULT_RESPONSE_EVENTS;
@@ -994,11 +1020,54 @@ function loadResponseEvents() {
 }
 
 function saveResponseEvents(events) {
+  firestoreEventsCache = events;
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
   } catch {
     // Ignorar si el navegador bloquea localStorage
   }
+}
+
+async function upsertEventInCloud(ev) {
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection("event_responses").doc(ev.id).set(ev);
+  } catch {
+    // Fallback local ya guardado
+  }
+}
+
+async function deleteEventInCloud(eventId) {
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection("event_responses").doc(eventId).delete();
+  } catch {
+    // Fallback local ya guardado
+  }
+}
+
+function initFirestoreSync() {
+  if (!firestoreDb) return;
+  firestoreDb
+    .collection("event_responses")
+    .onSnapshot(
+      (snapshot) => {
+        if (snapshot.empty) {
+          // Sembrar eventos iniciales la primera vez que la colección esté vacía
+          DEFAULT_RESPONSE_EVENTS.forEach((ev) => upsertEventInCloud(ev));
+          firestoreEventsCache = DEFAULT_RESPONSE_EVENTS;
+        } else {
+          const items = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+          items.sort((a, b) => String(b.activationTime || "").localeCompare(String(a.activationTime || "")));
+          firestoreEventsCache = items;
+        }
+        saveResponseEvents(firestoreEventsCache);
+        renderResponseModule();
+      },
+      () => {
+        // Si Firestore aún no está habilitado o sin red, usa caché local
+      }
+    );
 }
 
 function calcResponseMinutes(activationIso, arrivalIso) {
@@ -1142,6 +1211,8 @@ function renderResponseModule() {
           : item
       );
       saveResponseEvents(updated);
+      const updatedItem = updated.find((item) => item.id === ev.id);
+      if (updatedItem) upsertEventInCloud(updatedItem);
       renderResponseModule();
     });
 
@@ -1152,6 +1223,7 @@ function renderResponseModule() {
     delBtn.addEventListener("click", () => {
       const updated = loadResponseEvents().filter((item) => item.id !== ev.id);
       saveResponseEvents(updated);
+      deleteEventInCloud(ev.id);
       renderResponseModule();
     });
 
@@ -1234,6 +1306,7 @@ responseForm.addEventListener("submit", (e) => {
 
   const current = loadResponseEvents();
   saveResponseEvents([newEvent, ...current]);
+  upsertEventInCloud(newEvent);
   responseForm.reset();
   populateMunicipalities(selectedState);
   document.getElementById("respState").value = selectedState;
@@ -1277,6 +1350,7 @@ exportCsvBtn.addEventListener("click", () => {
 
 setDefaultFormDates();
 renderResponseModule();
+initFirestoreSync();
 
 // Ventana flotante en esquina del mapa al seleccionar un área de incendio
 const mapIncidentOverlay = document.getElementById("mapIncidentOverlay");

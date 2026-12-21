@@ -1,0 +1,218 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // This security rules file assumes the following data structures:
+    //
+    // Collection: event_responses
+    // Document ID: {eventId} (e.g., "resp-1", "resp-1766341209000")
+    // Access Pattern: Public read (get, list) and unauthenticated
+    //   command-log create/update/delete from GitHub Pages with strict
+    //   schema, enum, type, and size validation.
+    // Fields:
+    //   - id: string (optional, 1..100 chars, must equal eventId if present, immutable)
+    //   - eventName: string (required, 1..200 chars) - incident/sector name
+    //   - state: string (required, enum: ['Táchira', 'Mérida', 'Trujillo'])
+    //   - municipality: string (required, 1..100 chars)
+    //   - parish: string (required, 1..100 chars)
+    //   - activationTime: string (required, 10..40 chars, ISO date/datetime)
+    //   - arrivalTime: string (required, 10..40 chars, ISO date/datetime)
+    //   - fighters: int (required, 1..5000) - combatant count
+    //   - units: string (required, 1..400 chars) - deployed units description
+    //   - organisms: list<string> (required, max 15 items, each 1..100 chars)
+    //   - dailyProgress: list<map> (required, max 60 items)
+    //       Each item map:
+    //         - date: string (required, 8..30 chars)
+    //         - hectares: number (required, 0..1000000)
+    //         - note: string (optional, 0..500 chars)
+    //
+    // All other collections: Denied by default.
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if user owns the resource (for user-owned documents)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Validate required fields exist
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    // Validate that the document contains only the allowed fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate string length on a document field
+    function validStringLength(field, minLen, maxLen) {
+      return request.resource.data[field] is string &&
+        request.resource.data[field].size() >= minLen &&
+        request.resource.data[field].size() <= maxLen;
+    }
+
+    // Validate an arbitrary string value's length
+    function isValidStringValue(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate ISO 8601 date or datetime string (YYYY-MM-DD or YYYY-MM-DDTHH:MM...)
+    function isValidIsoDateOrDateTime(val) {
+      return val is string &&
+        val.size() >= 10 &&
+        val.size() <= 40 &&
+        val.matches("^\\d{4}-\\d{2}-\\d{2}(T\\d{2}:\\d{2}(:\\d{2}(\\.\\d+)?(Z|[+-]\\d{2}:\\d{2})?)?)?$");
+    }
+
+    // Validate that a list enforces size limits
+    function isValidList(list, maxSize) {
+      return list is list && list.size() <= maxSize;
+    }
+
+    // Validate that immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate up to 15 string elements in organisms list
+    function isValidOrganismsList(orgs) {
+      return isValidList(orgs, 15) &&
+        (orgs.size() <= 0 || isValidStringValue(orgs[0], 1, 100)) &&
+        (orgs.size() <= 1 || isValidStringValue(orgs[1], 1, 100)) &&
+        (orgs.size() <= 2 || isValidStringValue(orgs[2], 1, 100)) &&
+        (orgs.size() <= 3 || isValidStringValue(orgs[3], 1, 100)) &&
+        (orgs.size() <= 4 || isValidStringValue(orgs[4], 1, 100)) &&
+        (orgs.size() <= 5 || isValidStringValue(orgs[5], 1, 100)) &&
+        (orgs.size() <= 6 || isValidStringValue(orgs[6], 1, 100)) &&
+        (orgs.size() <= 7 || isValidStringValue(orgs[7], 1, 100)) &&
+        (orgs.size() <= 8 || isValidStringValue(orgs[8], 1, 100)) &&
+        (orgs.size() <= 9 || isValidStringValue(orgs[9], 1, 100)) &&
+        (orgs.size() <= 10 || isValidStringValue(orgs[10], 1, 100)) &&
+        (orgs.size() <= 11 || isValidStringValue(orgs[11], 1, 100)) &&
+        (orgs.size() <= 12 || isValidStringValue(orgs[12], 1, 100)) &&
+        (orgs.size() <= 13 || isValidStringValue(orgs[13], 1, 100)) &&
+        (orgs.size() <= 14 || isValidStringValue(orgs[14], 1, 100));
+    }
+
+    // Validate a single dailyProgress entry map
+    function isValidDailyProgressItem(item) {
+      return item is map &&
+        item.keys().hasAll(['date', 'hectares']) &&
+        item.keys().hasOnly(['date', 'hectares', 'note']) &&
+        isValidStringValue(item.date, 8, 30) &&
+        item.hectares is number &&
+        item.hectares >= 0 &&
+        item.hectares <= 1000000 &&
+        (!('note' in item) || isValidStringValue(item.note, 0, 500));
+    }
+
+    // Validate a slice of up to 10 dailyProgress items starting at offset
+    function isValidDailyProgressSlice10(items, offset) {
+      return (items.size() <= offset + 0 || isValidDailyProgressItem(items[offset + 0])) &&
+        (items.size() <= offset + 1 || isValidDailyProgressItem(items[offset + 1])) &&
+        (items.size() <= offset + 2 || isValidDailyProgressItem(items[offset + 2])) &&
+        (items.size() <= offset + 3 || isValidDailyProgressItem(items[offset + 3])) &&
+        (items.size() <= offset + 4 || isValidDailyProgressItem(items[offset + 4])) &&
+        (items.size() <= offset + 5 || isValidDailyProgressItem(items[offset + 5])) &&
+        (items.size() <= offset + 6 || isValidDailyProgressItem(items[offset + 6])) &&
+        (items.size() <= offset + 7 || isValidDailyProgressItem(items[offset + 7])) &&
+        (items.size() <= offset + 8 || isValidDailyProgressItem(items[offset + 8])) &&
+        (items.size() <= offset + 9 || isValidDailyProgressItem(items[offset + 9]));
+    }
+
+    // Validate dailyProgress list (max 60 items, each strictly validated)
+    function isValidDailyProgressList(items) {
+      return isValidList(items, 60) &&
+        isValidDailyProgressSlice10(items, 0) &&
+        isValidDailyProgressSlice10(items, 10) &&
+        isValidDailyProgressSlice10(items, 20) &&
+        isValidDailyProgressSlice10(items, 30) &&
+        isValidDailyProgressSlice10(items, 40) &&
+        isValidDailyProgressSlice10(items, 50);
+    }
+
+    // ===============================================================
+    // Domain Validators (Used on BOTH create and update)
+    // ===============================================================
+
+    function isValidEventResponse(data, eventId) {
+      let requiredFields = [
+        'eventName',
+        'state',
+        'municipality',
+        'parish',
+        'activationTime',
+        'arrivalTime',
+        'fighters',
+        'units',
+        'organisms',
+        'dailyProgress'
+      ];
+      let allowedFields = [
+        'id',
+        'eventName',
+        'state',
+        'municipality',
+        'parish',
+        'activationTime',
+        'arrivalTime',
+        'fighters',
+        'units',
+        'organisms',
+        'dailyProgress'
+      ];
+      let allowedStates = ['Táchira', 'Mérida', 'Trujillo'];
+
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        (!('id' in data) || (isValidStringValue(data.id, 1, 100) && data.id == eventId)) &&
+        validStringLength('eventName', 1, 200) &&
+        data.state is string &&
+        data.state in allowedStates &&
+        validStringLength('municipality', 1, 100) &&
+        validStringLength('parish', 1, 100) &&
+        isValidIsoDateOrDateTime(data.activationTime) &&
+        isValidIsoDateOrDateTime(data.arrivalTime) &&
+        data.fighters is int &&
+        data.fighters >= 1 &&
+        data.fighters <= 5000 &&
+        validStringLength('units', 1, 400) &&
+        isValidOrganismsList(data.organisms) &&
+        isValidDailyProgressList(data.dailyProgress);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Public Protection Civil incident response log (GitHub Pages without login)
+    match /event_responses/{eventId} {
+      allow get, list: if true;
+      allow create: if isValidStringValue(eventId, 1, 100) &&
+        isValidEventResponse(request.resource.data, eventId);
+      allow update: if isValidStringValue(eventId, 1, 100) &&
+        isValidEventResponse(request.resource.data, eventId) &&
+        areImmutableFieldsUnchanged(['id']);
+      allow delete: if true;
+    }
+
+    // Default deny all other collections and subcollections
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

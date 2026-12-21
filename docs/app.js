@@ -298,7 +298,9 @@ function renderMapLayers(data) {
       contourPoly.bindTooltip(
         `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
       );
-      contourPoly.on("click", () => showMapIncidentOverlay(group[0], Number(totalClusterHa), group.length));
+      contourPoly.on("click", () =>
+        showMapIncidentOverlay(group[0], Number(totalClusterHa), group.length, contour)
+      );
     } else {
       // Foco aislado: contorno de celda VIIRS (~375m) sin relleno pesado
       const pt = group[0];
@@ -315,7 +317,7 @@ function renderMapLayers(data) {
         fillColor: zoneColor,
         fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
-      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1));
+      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, cellContour));
     }
   }
 
@@ -330,7 +332,7 @@ function renderMapLayers(data) {
       iconAnchor: [3, 3],
     });
     const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
-    marker.on("click", () => showMapIncidentOverlay(h, h.area_ha, 1));
+    marker.on("click", () => showMapIncidentOverlay(h, h.area_ha, 1, null));
 
     if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
       drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
@@ -1253,7 +1255,7 @@ if (closeOverlayBtn && mapIncidentOverlay) {
   });
 }
 
-function showMapIncidentOverlay(hotspot, areaHa, pixelCount) {
+function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
   if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
 
   overlayTitleEl.textContent = `${hotspot.state} • ${hotspot.zone}`;
@@ -1318,11 +1320,33 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount) {
     }
   }
 
+  const actionsRow = document.createElement("div");
+  actionsRow.style.display = "flex";
+  actionsRow.style.flexWrap = "wrap";
+  actionsRow.style.gap = "0.4rem";
+  actionsRow.style.marginTop = "0.35rem";
+
+  const downloadBtn = document.createElement("button");
+  downloadBtn.type = "button";
+  downloadBtn.className = "btn-small";
+  downloadBtn.textContent = "Descargar Imagen";
+  downloadBtn.addEventListener("click", () =>
+    exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoints, matching, false)
+  );
+
+  const whatsappBtn = document.createElement("button");
+  whatsappBtn.type = "button";
+  whatsappBtn.className = "btn-small";
+  whatsappBtn.style.color = "#86efac";
+  whatsappBtn.textContent = "Compartir WhatsApp";
+  whatsappBtn.addEventListener("click", () =>
+    exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoints, matching, true)
+  );
+
   const registerBtn = document.createElement("button");
   registerBtn.type = "button";
   registerBtn.className = "btn-small";
-  registerBtn.style.marginTop = "0.25rem";
-  registerBtn.textContent = "Registrar nueva respuesta aquí";
+  registerBtn.textContent = "+ Registrar respuesta";
   registerBtn.addEventListener("click", () => {
     const nameInput = document.getElementById("respEventName");
     const stateInput = document.getElementById("respState");
@@ -1330,11 +1354,308 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount) {
     if (stateInput) stateInput.value = hotspot.state;
     document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
   });
-  respBlock.appendChild(registerBtn);
+
+  actionsRow.append(downloadBtn, whatsappBtn, registerBtn);
+  respBlock.appendChild(actionsRow);
 
   overlayBodyEl.appendChild(respBlock);
   mapIncidentOverlay.classList.remove("hidden");
 }
+
+function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
+  const words = String(text).split(" ");
+  let line = "";
+  let currY = y;
+  for (let i = 0; i < words.length; i++) {
+    const testLine = line + words[i] + " ";
+    if (ctx.measureText(testLine).width > maxWidth && i > 0) {
+      ctx.fillText(line.trim(), x, currY);
+      line = words[i] + " ";
+      currY += lineHeight;
+    } else {
+      line = testLine;
+    }
+  }
+  if (line.trim()) {
+    ctx.fillText(line.trim(), x, currY);
+    currY += lineHeight;
+  }
+  return currY;
+}
+
+async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoints, matchingEvents, shareWhatsApp) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 1200;
+  canvas.height = 760;
+  const ctx = canvas.getContext("2d");
+
+  // Fondo institucional oscuro
+  ctx.fillStyle = "#0b111a";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Encabezado
+  ctx.fillStyle = "#131c29";
+  ctx.fillRect(0, 0, canvas.width, 96);
+  ctx.fillStyle = "#f97316";
+  ctx.fillRect(0, 94, canvas.width, 4);
+
+  // Cargar logo de Protección Civil (mismo origen)
+  try {
+    const logoImg = await new Promise((resolve, reject) => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = reject;
+      img.src = "./assets/pc-tachira-logo.jpg";
+    });
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(54, 48, 32, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logoImg, 22, 16, 64, 64);
+    ctx.restore();
+  } catch {
+    // Continuar sin logo si falla carga
+  }
+
+  ctx.fillStyle = "#e7eef8";
+  ctx.font = "bold 24px system-ui, sans-serif";
+  ctx.fillText("PROTECCIÓN CIVIL — ZONA ANDINA DE VENEZUELA", 104, 42);
+  ctx.fillStyle = "#93a6c2";
+  ctx.font = "16px system-ui, sans-serif";
+  const nowStr = new Intl.DateTimeFormat("es-VE", {
+    dateStyle: "medium",
+    timeStyle: "short",
+  }).format(new Date());
+  ctx.fillText(`Reporte de Situación de Incendio • ${hotspot.state} • ${nowStr}`, 104, 72);
+
+  // Panel izquierdo: Croquis del perímetro del incendio
+  const mapX = 28;
+  const mapY = 122;
+  const mapW = 540;
+  const mapH = 600;
+  ctx.fillStyle = "#131c29";
+  ctx.strokeStyle = "#28364d";
+  ctx.lineWidth = 2;
+  ctx.fillRect(mapX, mapY, mapW, mapH);
+  ctx.strokeRect(mapX, mapY, mapW, mapH);
+
+  // Cuadrícula geográfica
+  ctx.strokeStyle = "rgba(147, 166, 194, 0.14)";
+  ctx.lineWidth = 1;
+  for (let gx = mapX + 45; gx < mapX + mapW; gx += 45) {
+    ctx.beginPath();
+    ctx.moveTo(gx, mapY);
+    ctx.lineTo(gx, mapY + mapH);
+    ctx.stroke();
+  }
+  for (let gy = mapY + 45; gy < mapY + mapH; gy += 45) {
+    ctx.beginPath();
+    ctx.moveTo(mapX, gy);
+    ctx.lineTo(mapX + mapW, gy);
+    ctx.stroke();
+  }
+
+  ctx.fillStyle = "#e7eef8";
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillText("PERÍMETRO DE DETECCIÓN SATELITAL (NASA FIRMS)", mapX + 18, mapY + 30);
+
+  // Puntos del contorno a proyectar
+  const polyPts =
+    contourPoints && contourPoints.length >= 3
+      ? contourPoints
+      : [
+          destinationPoint(hotspot.lat, hotspot.lon, 315, 0.45),
+          destinationPoint(hotspot.lat, hotspot.lon, 45, 0.45),
+          destinationPoint(hotspot.lat, hotspot.lon, 135, 0.45),
+          destinationPoint(hotspot.lat, hotspot.lon, 225, 0.45),
+        ];
+
+  const lats = polyPts.map((p) => p[0]);
+  const lons = polyPts.map((p) => p[1]);
+  const minLat = Math.min(...lats);
+  const maxLat = Math.max(...lats);
+  const minLon = Math.min(...lons);
+  const maxLon = Math.max(...lons);
+  const span = Math.max(maxLat - minLat, maxLon - minLon, 0.008);
+  const centerLat = (minLat + maxLat) / 2;
+  const centerLon = (minLon + maxLon) / 2;
+  const drawScale = 340 / span;
+  const cx = mapX + mapW / 2;
+  const cy = mapY + mapH / 2 + 10;
+
+  const project = (lat, lon) => [
+    cx + (lon - centerLon) * drawScale,
+    cy - (lat - centerLat) * drawScale,
+  ];
+
+  // Dibujar contorno del perímetro
+  const riskHex = riskColor(hotspot.risk.level);
+  ctx.beginPath();
+  polyPts.forEach((p, idx) => {
+    const [px, py] = project(p[0], p[1]);
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
+  ctx.fill();
+  ctx.strokeStyle = riskHex;
+  ctx.lineWidth = 3.5;
+  ctx.stroke();
+
+  // Centro del foco y vector de viento
+  const [hx, hy] = project(hotspot.lat, hotspot.lon);
+  ctx.fillStyle = "#ffffff";
+  ctx.beginPath();
+  ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const windRad = ((hotspot.weather.wind_to_deg - 90) * Math.PI) / 180;
+  const arrowLen = 95;
+  const ax = hx + Math.cos(windRad) * arrowLen;
+  const ay = hy + Math.sin(windRad) * arrowLen;
+  ctx.strokeStyle = "#38bdf8";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([7, 5]);
+  ctx.beginPath();
+  ctx.moveTo(hx, hy);
+  ctx.lineTo(ax, ay);
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText(
+    `Viento → ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_speed_kmh} km/h)`,
+    ax - 55,
+    ay - 10
+  );
+
+  // Coordenadas e indicador Norte
+  ctx.fillStyle = "#93a6c2";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText(`Coord. centro: ${hotspot.lat.toFixed(4)}° N, ${hotspot.lon.toFixed(4)}° O`, mapX + 18, mapY + mapH - 18);
+  ctx.fillStyle = "#e7eef8";
+  ctx.font = "bold 16px system-ui, sans-serif";
+  ctx.fillText("N ▲", mapX + mapW - 46, mapY + 32);
+
+  // Panel derecho: Información técnica y brigadas
+  const infoX = 592;
+  const infoW = 580;
+  let currY = 122;
+
+  const drawCard = (title, lines, accent = "#f97316") => {
+    const startY = currY;
+    ctx.fillStyle = "#131c29";
+    ctx.strokeStyle = "#28364d";
+    ctx.lineWidth = 2;
+    const estHeight = 48 + lines.length * 30;
+    ctx.fillRect(infoX, startY, infoW, estHeight);
+    ctx.strokeRect(infoX, startY, infoW, estHeight);
+    ctx.fillStyle = accent;
+    ctx.fillRect(infoX, startY, 5, estHeight);
+
+    ctx.fillStyle = "#e7eef8";
+    ctx.font = "bold 17px system-ui, sans-serif";
+    ctx.fillText(title, infoX + 18, startY + 28);
+
+    ctx.fillStyle = "#cbd5e1";
+    ctx.font = "15px system-ui, sans-serif";
+    let textY = startY + 56;
+    for (const ln of lines) {
+      textY = wrapCanvasText(ctx, ln, infoX + 18, textY, infoW - 34, 22);
+      textY += 4;
+    }
+    currY += estHeight + 16;
+  };
+
+  drawCard("RESUMEN DEL ÁREA AFECTADA Y CLIMA", [
+    `Sector / Zona: ${hotspot.zone} (${hotspot.state})`,
+    `Superficie afectada estimada: ${areaHa} hectáreas (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"} VIIRS)`,
+    `Nivel de riesgo de propagación: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)`,
+    `Temperatura: ${hotspot.weather.temperature_c} °C  |  Humedad: ${hotspot.weather.humidity_pct}%`,
+    `Viento: ${hotspot.weather.wind_speed_kmh} km/h hacia ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_to_deg}°)`,
+    `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
+  ], riskHex);
+
+  if (matchingEvents && matchingEvents.length > 0) {
+    const totalFighters = matchingEvents.reduce((s, ev) => s + (Number(ev.fighters) || 0), 0);
+    const totalCombatHa = matchingEvents.reduce(
+      (s, ev) =>
+        s +
+        (ev.dailyProgress || []).reduce((dSum, d) => dSum + (Number(d.hectares) || 0), 0),
+      0
+    );
+    const latest = matchingEvents[0];
+    const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+    drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
+      `Evento: ${latest.eventName}`,
+      `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
+      `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})`,
+      `Combatientes desplegados: ${totalFighters} efectivos`,
+      `Unidades: ${latest.units}`,
+      `Organismos: ${(latest.organisms || []).join(", ")}`,
+      `Superficie combatida acumulada: ${totalCombatHa.toFixed(1)} ha`,
+    ], "#38bdf8");
+  } else {
+    drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
+      `Estado ${hotspot.state}: Sin brigadas registradas aún en bitácora.`,
+      `Alerta preventiva generada para activación de comando de incidentes.`,
+    ], "#38bdf8");
+  }
+
+  // Pie de imagen
+  ctx.fillStyle = "#93a6c2";
+  ctx.font = "13px system-ui, sans-serif";
+  ctx.fillText("Fuente: NASA FIRMS (VIIRS) + Open-Meteo • Sistema SIRE-Andes Protección Civil", infoX, 728);
+
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
+  if (!blob) return;
+
+  const fileName = `reporte-incendio-${hotspot.state.toLowerCase().replace(/\s+/g, "-")}.png`;
+  const summaryText =
+    `🔥 *REPORTE PROTECCIÓN CIVIL (${hotspot.state.toUpperCase()})*\n` +
+    `📍 *Zona:* ${hotspot.zone}\n` +
+    `📐 *Área afectada:* ~${areaHa} ha (${pixelCount} focos)\n` +
+    `⚠️ *Riesgo:* ${hotspot.risk.level} | 🌡️ ${hotspot.weather.temperature_c}°C | 💧 ${hotspot.weather.humidity_pct}% | 💨 ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}\n` +
+    (matchingEvents && matchingEvents.length > 0
+      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)} | Unidades: ${matchingEvents[0].units}\n`
+      : "") +
+    `🔗 Monitor en vivo: https://dennylagos-ship-it.github.io/pc-andes-incendios/`;
+
+  if (shareWhatsApp) {
+    const file = new File([blob], fileName, { type: "image/png" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      try {
+        await navigator.share({
+          title: `Reporte Incendio ${hotspot.state}`,
+          text: summaryText,
+          files: [file],
+        });
+        return;
+      } catch {
+        // Si el usuario cancela o el navegador no soporta archivos, fallback a descarga + wa.me
+      }
+    }
+    // Fallback para PC: descargar PNG y abrir WhatsApp Web con el texto listo
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(dlUrl);
+    window.open(`https://wa.me/?text=${encodeURIComponent(summaryText)}`, "_blank", "noopener");
+  } else {
+    const dlUrl = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = dlUrl;
+    a.download = fileName;
+    a.click();
+    URL.revokeObjectURL(dlUrl);
+  }
+}
+
 
 // ==========================================
 // MODO QUIOSCO (SALA SITUACIONAL)

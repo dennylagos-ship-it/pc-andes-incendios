@@ -643,3 +643,40 @@ body {
     grid-template-columns: 1fr;
   }
 }
+
+/* Modo Quiosco (Sala Situacional) */
+.kiosk-meta {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  font-size: 0.92rem;
+  font-weight: 700;
+}
+
+.kiosk-meta.hidden {
+  display: none;
+}
+
+body.kiosk-mode {
+  height: 100vh;
+  overflow: hidden;
+}
+
+body.kiosk-mode .controls,
+body.kiosk-mode .response-section {
+  display: none;
+}
+
+body.kiosk-mode .kiosk-meta {
+  display: flex;
+}
+
+body.kiosk-mode .workspace {
+  flex: 1;
+  min-height: 0;
+  padding-bottom: 0.85rem;
+}
+
+body.kiosk-mode .side-panel {
+  max-height: calc(100vh - 190px);
+}

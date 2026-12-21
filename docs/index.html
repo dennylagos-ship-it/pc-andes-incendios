@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=6" />
+  <link rel="stylesheet" href="./styles.css?v=7" />
 </head>
 <body>
   <header class="topbar">
@@ -59,6 +59,14 @@
       <button id="refreshBtn" type="button" class="btn-primary">
         Actualizar
       </button>
+      <button id="kioskBtn" type="button" class="btn-secondary">
+        Modo Quiosco
+      </button>
+    </div>
+    <div id="kioskMeta" class="kiosk-meta hidden">
+      <span id="kioskClock">--:--:--</span>
+      <span class="badge badge-moderado">AUTO 5m</span>
+      <button id="exitKioskBtn" type="button" class="btn-secondary">Salir Quiosco</button>
     </div>
   </header>
 
@@ -235,6 +243,6 @@
     src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script src="./app.js?v=6"></script>
+  <script src="./app.js?v=7"></script>
 </body>
 </html>

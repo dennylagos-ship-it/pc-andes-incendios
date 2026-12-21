@@ -1335,3 +1335,77 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount) {
   overlayBodyEl.appendChild(respBlock);
   mapIncidentOverlay.classList.remove("hidden");
 }
+
+// ==========================================
+// MODO QUIOSCO (SALA SITUACIONAL)
+// ==========================================
+const kioskBtn = document.getElementById("kioskBtn");
+const exitKioskBtn = document.getElementById("exitKioskBtn");
+const kioskMeta = document.getElementById("kioskMeta");
+const kioskClockEl = document.getElementById("kioskClock");
+
+let kioskClockTimer = null;
+let kioskRefreshTimer = null;
+
+function updateKioskClock() {
+  if (!kioskClockEl) return;
+  kioskClockEl.textContent = new Intl.DateTimeFormat("es-VE", {
+    hour: "2-digit",
+    minute: "2-digit",
+    second: "2-digit",
+  }).format(new Date());
+}
+
+function enterKioskMode(tryFullscreen = true) {
+  document.body.classList.add("kiosk-mode");
+  kioskMeta?.classList.remove("hidden");
+  updateKioskClock();
+
+  if (!kioskClockTimer) {
+    kioskClockTimer = setInterval(updateKioskClock, 1000);
+  }
+  if (!kioskRefreshTimer) {
+    // Auto-actualización cada 5 minutos en modo quiosco
+    kioskRefreshTimer = setInterval(loadMonitorData, 5 * 60 * 1000);
+  }
+
+  if (tryFullscreen && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+    document.documentElement.requestFullscreen().catch(() => {});
+  }
+  setTimeout(() => {
+    if (map) map.invalidateSize();
+  }, 250);
+}
+
+function exitKioskMode() {
+  document.body.classList.remove("kiosk-mode");
+  kioskMeta?.classList.add("hidden");
+
+  if (kioskClockTimer) {
+    clearInterval(kioskClockTimer);
+    kioskClockTimer = null;
+  }
+  if (kioskRefreshTimer) {
+    clearInterval(kioskRefreshTimer);
+    kioskRefreshTimer = null;
+  }
+  if (document.fullscreenElement && document.exitFullscreen) {
+    document.exitFullscreen().catch(() => {});
+  }
+  setTimeout(() => {
+    if (map) map.invalidateSize();
+  }, 250);
+}
+
+kioskBtn?.addEventListener("click", () => enterKioskMode(true));
+exitKioskBtn?.addEventListener("click", exitKioskMode);
+document.addEventListener("fullscreenchange", () => {
+  if (!document.fullscreenElement && document.body.classList.contains("kiosk-mode")) {
+    exitKioskMode();
+  }
+});
+
+// Permitir abrir directo en modo quiosco con ?kiosk=1
+if (new URLSearchParams(window.location.search).get("kiosk") === "1") {
+  enterKioskMode(false);
+}

@@ -23,6 +23,9 @@ service cloud.firestore {
     //   - arrivalTime: string (required, 10..40 chars, ISO date/datetime)
     //   - fighters: int (required, 1..5000) - combatant count
     //   - units: string (required, 1..400 chars) - deployed units description
+    //   - hotspotId: string (optional, 1..100 chars) - linked hotspot identifier
+    //   - hotspotLat: number (optional, -90..90) - linked hotspot latitude
+    //   - hotspotLon: number (optional, -180..180) - linked hotspot longitude
     //   - organisms: list<string> (required, max 15 items, each 1..100 chars)
     //   - dailyProgress: list<map> (required, max 60 items)
     //       Each item map:
@@ -172,6 +175,9 @@ service cloud.firestore {
         'arrivalTime',
         'fighters',
         'units',
+        'hotspotId',
+        'hotspotLat',
+        'hotspotLon',
         'organisms',
         'dailyProgress'
       ];
@@ -191,6 +197,9 @@ service cloud.firestore {
         data.fighters >= 1 &&
         data.fighters <= 5000 &&
         validStringLength('units', 1, 400) &&
+        (!('hotspotId' in data) || isValidStringValue(data.hotspotId, 1, 100)) &&
+        (!('hotspotLat' in data) || (data.hotspotLat is number && data.hotspotLat >= -90 && data.hotspotLat <= 90)) &&
+        (!('hotspotLon' in data) || (data.hotspotLon is number && data.hotspotLon >= -180 && data.hotspotLon <= 180)) &&
         isValidOrganismsList(data.organisms) &&
         isValidDailyProgressList(data.dailyProgress);
     }

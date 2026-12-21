@@ -1082,6 +1082,8 @@ const cancelEditBtn = document.getElementById("cancelEditBtn");
 const responseListEl = document.getElementById("responseList");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 let editingEventId = null;
+let linkedHotspot = null;
+const linkedHotspotBadge = document.getElementById("linkedHotspotBadge");
 
 function populateMunicipalities(stateName) {
   if (!respMunicipalitySelect) return;
@@ -1264,6 +1266,8 @@ function renderResponseModule() {
 
 function resetEditMode() {
   editingEventId = null;
+  linkedHotspot = null;
+  linkedHotspotBadge?.classList.add("hidden");
   if (responseFormTitle) responseFormTitle.textContent = "Reporte Rápido de Despliegue";
   if (saveResponseBtn) saveResponseBtn.textContent = "Guardar Despliegue";
   cancelEditBtn?.classList.add("hidden");
@@ -1345,6 +1349,8 @@ responseForm.addEventListener("submit", (e) => {
       units: document.getElementById("respUnits").value.trim(),
       organisms: checkedOrgs,
       dailyProgress: prevDaily,
+      ...(existing?.hotspotId ? { hotspotId: existing.hotspotId } : {}),
+      ...(typeof existing?.hotspotLat === "number" ? { hotspotLat: existing.hotspotLat, hotspotLon: existing.hotspotLon } : {}),
     };
     const updatedList = current.map((item) => (item.id === editingEventId ? updatedEvent : item));
     saveResponseEvents(updatedList);
@@ -1363,9 +1369,12 @@ responseForm.addEventListener("submit", (e) => {
       units: document.getElementById("respUnits").value.trim(),
       organisms: checkedOrgs,
       dailyProgress: [{ date: todayDate, hectares: todayHa, note: "Despliegue inicial" }],
+      ...(linkedHotspot ? { hotspotId: linkedHotspot.id, hotspotLat: linkedHotspot.lat, hotspotLon: linkedHotspot.lon } : {}),
     };
     saveResponseEvents([newEvent, ...current]);
     upsertEventInCloud(newEvent);
+    linkedHotspot = null;
+    linkedHotspotBadge?.classList.add("hidden");
     responseForm.reset();
     populateMunicipalities(selectedState);
     document.getElementById("respState").value = selectedState;
@@ -1451,6 +1460,11 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   const zoneClean = hotspot.zone.toLowerCase();
   const matching = events.filter((ev) => {
     if (ev.hotspotId && ev.hotspotId === hotspot.id) return true;
+    if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
+      if (haversineKm(ev.hotspotLat, ev.hotspotLon, hotspot.lat, hotspot.lon) <= 6.0) {
+        return true;
+      }
+    }
     const evName = (ev.eventName || "").toLowerCase();
     return evName.includes(zoneClean) || zoneClean.includes(evName.replace("incendio ", ""));
   });
@@ -1522,6 +1536,11 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   registerBtn.className = "btn-small";
   registerBtn.textContent = "+ Registrar respuesta";
   registerBtn.addEventListener("click", () => {
+    linkedHotspot = { id: hotspot.id, lat: hotspot.lat, lon: hotspot.lon, zone: hotspot.zone };
+    if (linkedHotspotBadge) {
+      linkedHotspotBadge.textContent = `Vinculado al foco: ${hotspot.lat.toFixed(3)}, ${hotspot.lon.toFixed(3)}`;
+      linkedHotspotBadge.classList.remove("hidden");
+    }
     const nameInput = document.getElementById("respEventName");
     const stateInput = document.getElementById("respState");
     if (nameInput) nameInput.value = `Incendio ${hotspot.zone}`;

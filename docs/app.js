@@ -6,6 +6,8 @@ let hotspotsLayer = null;
 let windVectorsLayer = null;
 let protectedLayer = null;
 let stationsLayer = null;
+let townsLayer = null;
+let distanceLineLayer = null;
 
 if (HAS_LEAFLET) {
   map = L.map("map", {
@@ -37,6 +39,8 @@ if (HAS_LEAFLET) {
   windVectorsLayer = L.layerGroup().addTo(map);
   protectedLayer = L.layerGroup();
   stationsLayer = L.layerGroup().addTo(map);
+  townsLayer = L.layerGroup().addTo(map);
+  distanceLineLayer = L.layerGroup().addTo(map);
 
   L.control.layers(
     {
@@ -47,6 +51,7 @@ if (HAS_LEAFLET) {
     {
       "Focos de Calor": hotspotsLayer,
       "Vectores de Viento": windVectorsLayer,
+      "Poblados Principales": townsLayer,
       "Estaciones Clima": stationsLayer,
       "Áreas Protegidas (Geocercas)": protectedLayer,
     },
@@ -235,6 +240,18 @@ function renderMapLayers(data) {
   windVectorsLayer.clearLayers();
   protectedLayer.clearLayers();
   stationsLayer.clearLayers();
+  townsLayer?.clearLayers();
+  distanceLineLayer?.clearLayers();
+
+  for (const town of MAIN_TOWNS) {
+    const tIcon = L.divIcon({
+      className: "town-pin",
+      html: `<div style="display:flex;align-items:center;gap:3px;white-space:nowrap;"><span style="width:7px;height:7px;border-radius:999px;background:#fbbf24;border:1px solid #0b111a;display:inline-block;"></span><span style="font-size:10px;font-weight:700;color:#fef3c7;text-shadow:0 1px 3px #000;">${town.name}</span></div>`,
+      iconSize: [0, 0],
+      iconAnchor: [3, 3],
+    });
+    L.marker([town.lat, town.lon], { icon: tIcon, interactive: false }).addTo(townsLayer);
+  }
 
   for (const area of data.protected_areas) {
     if (area.polygon) {
@@ -654,6 +671,45 @@ function haversineKm(lat1, lon1, lat2, lon2) {
   return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+const MAIN_TOWNS = [
+  { name: "San Cristóbal", state: "Táchira", lat: 7.7669, lon: -72.225 },
+  { name: "Táriba", state: "Táchira", lat: 7.8172, lon: -72.2247 },
+  { name: "Rubio", state: "Táchira", lat: 7.7014, lon: -72.3558 },
+  { name: "San Antonio del Táchira", state: "Táchira", lat: 7.8144, lon: -72.4431 },
+  { name: "Ureña", state: "Táchira", lat: 7.9167, lon: -72.4417 },
+  { name: "San Juan de Colón", state: "Táchira", lat: 8.0319, lon: -72.2606 },
+  { name: "La Fría", state: "Táchira", lat: 8.2153, lon: -72.2489 },
+  { name: "La Grita", state: "Táchira", lat: 8.1333, lon: -71.9833 },
+  { name: "Pregonero", state: "Táchira", lat: 8.0211, lon: -71.7636 },
+  { name: "El Piñal", state: "Táchira", lat: 7.5297, lon: -71.9547 },
+  { name: "Santa Ana del Táchira", state: "Táchira", lat: 7.6431, lon: -72.2756 },
+  { name: "Mérida", state: "Mérida", lat: 8.5897, lon: -71.1561 },
+  { name: "Ejido", state: "Mérida", lat: 8.5469, lon: -71.2408 },
+  { name: "El Vigía", state: "Mérida", lat: 8.6137, lon: -71.6528 },
+  { name: "Tovar", state: "Mérida", lat: 8.3303, lon: -71.7519 },
+  { name: "Lagunillas", state: "Mérida", lat: 8.5042, lon: -71.3886 },
+  { name: "Mucuchíes", state: "Mérida", lat: 8.7492, lon: -70.9189 },
+  { name: "Timotes", state: "Mérida", lat: 8.9833, lon: -70.7333 },
+  { name: "Valera", state: "Trujillo", lat: 9.3178, lon: -70.6036 },
+  { name: "Trujillo", state: "Trujillo", lat: 9.3667, lon: -70.4369 },
+  { name: "Boconó", state: "Trujillo", lat: 9.2533, lon: -70.2519 },
+  { name: "Sabana de Mendoza", state: "Trujillo", lat: 9.4361, lon: -70.7722 },
+  { name: "Carache", state: "Trujillo", lat: 9.6333, lon: -70.2333 },
+];
+
+function nearestMainTown(lat, lon) {
+  let closest = MAIN_TOWNS[0];
+  let best = Infinity;
+  for (const town of MAIN_TOWNS) {
+    const d = haversineKm(lat, lon, town.lat, town.lon);
+    if (d < best) {
+      best = d;
+      closest = town;
+    }
+  }
+  return { ...closest, distance_km: Math.round(best * 10) / 10 };
+}
+
 function nearestProtectedArea(lat, lon) {
   let closest = PROTECTED_AREAS[0];
   let best = Infinity;
@@ -827,6 +883,7 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
         weather,
         risk,
         nearest_protected: nearestProtectedArea(h.lat, h.lon),
+        nearest_town: nearestMainTown(h.lat, h.lon),
       };
     })
   );
@@ -1470,11 +1527,39 @@ const closeOverlayBtn = document.getElementById("closeOverlayBtn");
 if (closeOverlayBtn && mapIncidentOverlay) {
   closeOverlayBtn.addEventListener("click", () => {
     mapIncidentOverlay.classList.add("hidden");
+    distanceLineLayer?.clearLayers();
   });
 }
 
 function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
   if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
+
+  const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
+  if (HAS_LEAFLET && map && distanceLineLayer) {
+    distanceLineLayer.clearLayers();
+    L.polyline(
+      [
+        [hotspot.lat, hotspot.lon],
+        [townInfo.lat, townInfo.lon],
+      ],
+      {
+        color: "#fbbf24",
+        weight: 2.5,
+        dashArray: "6, 6",
+        opacity: 0.95,
+      }
+    ).addTo(distanceLineLayer);
+
+    const midLat = (hotspot.lat + townInfo.lat) / 2;
+    const midLon = (hotspot.lon + townInfo.lon) / 2;
+    const distLabel = L.divIcon({
+      className: "distance-mid-label",
+      html: `<div style="background:rgba(11,17,26,0.9);color:#fde68a;border:1px solid #fbbf24;border-radius:999px;padding:2px 8px;font-size:11px;font-weight:700;white-space:nowrap;">${townInfo.distance_km} km a ${townInfo.name}</div>`,
+      iconSize: [0, 0],
+      iconAnchor: [45, 10],
+    });
+    L.marker([midLat, midLon], { icon: distLabel, interactive: false }).addTo(distanceLineLayer);
+  }
 
   overlayTitleEl.textContent = `${hotspot.state} • ${hotspot.zone}`;
   overlayBodyEl.replaceChildren();
@@ -1485,6 +1570,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   const satLines = [
     `Superficie detectada: ~${areaHa} ha (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"}) • Riesgo ${hotspot.risk.level}`,
     `Clima: ${hotspot.weather.temperature_c} °C | ${hotspot.weather.humidity_pct}% HR | Viento ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}`,
+    `Poblado más cercano: ${townInfo.name} (${townInfo.distance_km} km)`,
     `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
   ];
   for (const text of satLines) {
@@ -1885,6 +1971,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     currY += estHeight + 16;
   };
 
+  const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
   drawCard("RESUMEN DEL ÁREA AFECTADA Y CLIMA", [
     `Fecha de detección satelital: ${satDateLabel} (${hotspot.satellite || "VIIRS"})`,
     `Sector / Zona: ${hotspot.zone} (${hotspot.state})`,
@@ -1892,7 +1979,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `Nivel de riesgo de propagación: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)`,
     `Temperatura: ${hotspot.weather.temperature_c} °C  |  Humedad: ${hotspot.weather.humidity_pct}%`,
     `Viento: ${hotspot.weather.wind_speed_kmh} km/h hacia ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_to_deg}°)`,
-    `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
+    `Poblado más cercano: ${townInfo.name} (${townInfo.distance_km} km)  |  A.P.: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
   ], riskHex);
 
   if (matchingEvents && matchingEvents.length > 0) {
@@ -2196,6 +2283,7 @@ async function renderHistoricalDayOnMap(dayRow) {
         weather,
         risk,
         nearest_protected: nearestProtectedArea(h.lat, h.lon),
+        nearest_town: nearestMainTown(h.lat, h.lon),
       };
     })
   );
@@ -2529,7 +2617,8 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     doc.setFontSize(9.5);
     doc.setTextColor(70, 80, 95);
     const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
-    doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
+    const townInfo = hotspot.nearest_town || nearestMainTown(hotspot.lat, hotspot.lon);
+    doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Poblado cercano: ${townInfo.name} (${townInfo.distance_km} km)`, 14, y);
     y += 5;
     doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);
     y += 8;

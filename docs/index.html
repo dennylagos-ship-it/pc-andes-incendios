@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=10" />
+  <link rel="stylesheet" href="./styles.css?v=11" />
 </head>
 <body>
   <header class="topbar">
@@ -169,13 +169,9 @@
 
     <div class="response-grid">
       <form id="responseForm" class="response-form">
-        <h3>Registrar Respuesta a Evento</h3>
+        <h3>Reporte Rápido de Despliegue</h3>
 
-        <div class="form-row">
-          <label class="field">
-            <span>Nombre del Evento / Sector</span>
-            <input id="respEventName" type="text" required placeholder="Ej. Incendio P.N. Chorro El Indio" />
-          </label>
+        <div class="form-row-3">
           <label class="field">
             <span>Estado</span>
             <select id="respState">
@@ -184,52 +180,65 @@
               <option value="Trujillo">Trujillo</option>
             </select>
           </label>
+          <label class="field">
+            <span>Municipio</span>
+            <select id="respMunicipality"></select>
+          </label>
+          <label class="field">
+            <span>Parroquia</span>
+            <input id="respParish" type="text" required placeholder="Ej. San Juan Bautista" />
+          </label>
         </div>
+
+        <label class="field">
+          <span>Sector / Zona del Incendio</span>
+          <input id="respEventName" type="text" required placeholder="Ej. P.N. Chorro El Indio" />
+        </label>
 
         <div class="form-row">
           <label class="field">
-            <span>Hora de activación de brigada</span>
+            <span>Hora de activación</span>
             <input id="respActivationTime" type="datetime-local" required />
           </label>
           <label class="field">
-            <span>Hora de llegada al sitio</span>
+            <span>Hora de llegada</span>
             <input id="respArrivalTime" type="datetime-local" required />
           </label>
         </div>
 
-        <div class="form-row">
+        <div class="form-row-3">
           <label class="field">
-            <span>Número de combatientes</span>
+            <span>Combatientes</span>
             <input id="respFighters" type="number" min="1" value="12" required />
           </label>
           <label class="field">
-            <span>Unidades involucradas</span>
-            <input id="respUnits" type="text" required placeholder="Ej. Unidad Forestal 02, Cisterna, Dron" />
+            <span>Hectáreas hoy (ha)</span>
+            <input id="respTodayHa" type="number" step="0.1" min="0" value="5.0" required />
+          </label>
+          <label class="field">
+            <span>Fecha</span>
+            <input id="respTodayDate" type="date" required />
           </label>
         </div>
+
+        <label class="field">
+          <span>Unidades involucradas</span>
+          <input id="respUnits" type="text" required placeholder="Ej. Unidad Forestal 02, Cisterna, Dron" />
+        </label>
 
         <div class="field">
           <span>Organismos involucrados</span>
           <div class="checkbox-grid" id="respOrgsGroup">
             <label><input type="checkbox" value="Protección Civil" checked /> Protección Civil</label>
-            <label><input type="checkbox" value="INPARQUES / Bomberos Forestales" checked /> INPARQUES / Forestales</label>
-            <label><input type="checkbox" value="Cuerpo de Bomberos" /> Cuerpo de Bomberos</label>
-            <label><input type="checkbox" value="GNB Guardería Ambiental" /> GNB Guardería Ambiental</label>
+            <label><input type="checkbox" value="INPARQUES / Forestales" checked /> INPARQUES</label>
+            <label><input type="checkbox" value="Bomberos" /> Bomberos</label>
+            <label><input type="checkbox" value="GNB Guardería" /> GNB</label>
             <label><input type="checkbox" value="ZODI / FANB" /> ZODI / FANB</label>
-            <label><input type="checkbox" value="Brigadas Voluntarias" /> Brigadas Voluntarias</label>
+            <label><input type="checkbox" value="Voluntarios" /> Voluntarios</label>
           </div>
-          <input id="respOtherOrg" type="text" placeholder="Otro organismo (opcional)" />
         </div>
 
-        <div class="field">
-          <div class="daily-header">
-            <span>Superficie combatida día por día (ha)</span>
-            <button id="addDailyRowBtn" type="button" class="btn-small">+ Agregar día</button>
-          </div>
-          <div id="dailyProgressContainer" class="daily-rows"></div>
-        </div>
-
-        <button type="submit" class="btn-primary">Guardar Registro de Respuesta</button>
+        <button type="submit" class="btn-primary">Guardar Despliegue</button>
       </form>
 
       <div class="response-list-panel">
@@ -243,6 +252,6 @@
     src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script src="./app.js?v=10"></script>
+  <script src="./app.js?v=11"></script>
 </body>
 </html>

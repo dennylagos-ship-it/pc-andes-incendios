@@ -929,34 +929,58 @@ const STORAGE_KEY = "pc_andes_event_responses_v1";
 const DEFAULT_RESPONSE_EVENTS = [
   {
     id: "resp-1",
-    eventName: "Incendio Forestal Sector Chorro El Indio",
+    eventName: "Sector Chorro El Indio",
     state: "Táchira",
+    municipality: "San Cristóbal",
+    parish: "San Juan Bautista",
     activationTime: "2026-12-19T08:15",
     arrivalTime: "2026-12-19T08:52",
     fighters: 28,
-    units: "Unidad Forestal PC-01, Cisterna Bomberos 04, Vehículo Comando 4x4, Dron Táctico",
-    organisms: ["Protección Civil", "INPARQUES / Bomberos Forestales", "Cuerpo de Bomberos", "GNB Guardería Ambiental"],
+    units: "Unidad Forestal PC-01, Cisterna Bomberos 04, Dron Táctico",
+    organisms: ["Protección Civil", "INPARQUES / Forestales", "Bomberos", "GNB Guardería"],
     dailyProgress: [
-      { date: "2026-12-19", hectares: 18.5, note: "Contención flanco norte y línea de defensa" },
-      { date: "2026-12-20", hectares: 26.0, note: "Control de perímetro sur y liquidación" },
-      { date: "2026-12-21", hectares: 11.2, note: "Guardia de cenizas y enfriamiento" },
+      { date: "2026-12-19", hectares: 18.5, note: "Contención flanco norte" },
+      { date: "2026-12-20", hectares: 26.0, note: "Control perímetro sur" },
+      { date: "2026-12-21", hectares: 11.2, note: "Guardia de cenizas" },
     ],
   },
   {
     id: "resp-2",
-    eventName: "Quema de Vegetación Vertiente Sur — Ejido",
+    eventName: "Vertiente Sur — Ejido / Las González",
     state: "Mérida",
+    municipality: "Campo Elías",
+    parish: "Montalbán",
     activationTime: "2026-12-20T13:10",
     arrivalTime: "2026-12-20T13:45",
     fighters: 16,
     units: "Unidad Ataque Rápido PC-Mérida, Camioneta Forestal INPARQUES",
-    organisms: ["Protección Civil", "INPARQUES / Bomberos Forestales", "Brigadas Voluntarias"],
+    organisms: ["Protección Civil", "INPARQUES / Forestales", "Voluntarios"],
     dailyProgress: [
-      { date: "2026-12-20", hectares: 14.0, note: "Ataque directo y brecha cortafuego" },
-      { date: "2026-12-21", hectares: 9.5, note: "Extinción total de focos secundarios" },
+      { date: "2026-12-20", hectares: 14.0, note: "Ataque directo" },
+      { date: "2026-12-21", hectares: 9.5, note: "Extinción focos secundarios" },
     ],
   },
 ];
+
+const MUNICIPALITIES_BY_STATE = {
+  Táchira: [
+    "San Cristóbal", "Cárdenas", "Junín", "Torbes", "Guásimos", "Andrés Bello",
+    "Libertad", "Independencia", "Bolívar", "Pedro María Ureña", "Ayacucho",
+    "García de Hevia", "Jáuregui", "Uribante", "Córdoba", "Fernández Feo",
+    "Sucre", "Seboruco", "Michelena", "Lobatera", "Panamericano", "Otro",
+  ],
+  Mérida: [
+    "Libertador", "Campo Elías", "Alberto Adriani", "Sucre", "Santos Marquina",
+    "Rangel", "Tovar", "Zea", "Antonio Pinto Salinas", "Miranda", "Pueblo Llano",
+    "Cardenal Quintero", "Andrés Bello", "Obispo Ramos de Lora", "Caracciolo Parra Olmedo",
+    "Tulio Febres Cordero", "Arzobispo Chacón", "Guaraque", "Otro",
+  ],
+  Trujillo: [
+    "Trujillo", "Valera", "Boconó", "Carvajal", "Escuque", "Pampán", "Pampanito",
+    "Rafael Rangel", "Motatán", "Urdaneta", "Carache", "Candelaria", "Miranda",
+    "Sucre", "Monte Carmelo", "Bolívar", "Juan Vicente Campo Elías", "Otro",
+  ],
+};
 
 function loadResponseEvents() {
   try {
@@ -1005,46 +1029,39 @@ function formatDateTimeShort(iso) {
   }).format(d);
 }
 
-const dailyContainer = document.getElementById("dailyProgressContainer");
-const addDailyRowBtn = document.getElementById("addDailyRowBtn");
+const respStateSelect = document.getElementById("respState");
+const respMunicipalitySelect = document.getElementById("respMunicipality");
+const respTodayDateInput = document.getElementById("respTodayDate");
 const responseForm = document.getElementById("responseForm");
 const responseListEl = document.getElementById("responseList");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
 
-function addDailyRow(dateVal = "", haVal = "", noteVal = "") {
-  const row = document.createElement("div");
-  row.className = "daily-row";
+function populateMunicipalities(stateName) {
+  if (!respMunicipalitySelect) return;
+  const list = MUNICIPALITIES_BY_STATE[stateName] || ["Otro"];
+  respMunicipalitySelect.replaceChildren();
+  for (const mun of list) {
+    const opt = document.createElement("option");
+    opt.value = mun;
+    opt.textContent = mun;
+    respMunicipalitySelect.appendChild(opt);
+  }
+}
 
-  const dateInput = document.createElement("input");
-  dateInput.type = "date";
-  dateInput.required = true;
-  dateInput.value = dateVal || new Date().toISOString().slice(0, 10);
+if (respStateSelect) {
+  populateMunicipalities(respStateSelect.value);
+  respStateSelect.addEventListener("change", () => populateMunicipalities(respStateSelect.value));
+}
 
-  const haInput = document.createElement("input");
-  haInput.type = "number";
-  haInput.step = "0.1";
-  haInput.min = "0";
-  haInput.required = true;
-  haInput.placeholder = "ha";
-  haInput.value = haVal;
-
-  const noteInput = document.createElement("input");
-  noteInput.type = "text";
-  noteInput.placeholder = "Acción / sector";
-  noteInput.value = noteVal;
-
-  const removeBtn = document.createElement("button");
-  removeBtn.type = "button";
-  removeBtn.className = "btn-remove";
-  removeBtn.textContent = "✕";
-  removeBtn.addEventListener("click", () => {
-    if (dailyContainer.children.length > 1) {
-      row.remove();
-    }
-  });
-
-  row.append(dateInput, haInput, noteInput, removeBtn);
-  dailyContainer.appendChild(row);
+function setDefaultFormDates() {
+  const now = new Date();
+  const todayStr = now.toISOString().slice(0, 10);
+  if (respTodayDateInput) respTodayDateInput.value = todayStr;
+  const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+  const actInput = document.getElementById("respActivationTime");
+  const arrInput = document.getElementById("respArrivalTime");
+  if (actInput && !actInput.value) actInput.value = localIso;
+  if (arrInput && !arrInput.value) arrInput.value = localIso;
 }
 
 function renderResponseModule() {
@@ -1091,7 +1108,10 @@ function renderResponseModule() {
     const titleWrap = document.createElement("div");
     const titleEl = document.createElement("div");
     titleEl.className = "event-title";
-    titleEl.textContent = `${ev.eventName} (${ev.state})`;
+    const locLabel = [ev.state, ev.municipality ? `Mun. ${ev.municipality}` : "", ev.parish ? `Parr. ${ev.parish}` : ""]
+      .filter(Boolean)
+      .join(" • ");
+    titleEl.textContent = `${ev.eventName} (${locLabel})`;
     const subEl = document.createElement("div");
     subEl.className = "kpi-sub";
     subEl.textContent = `Total combatido: ${evTotalHa.toFixed(1)} ha • Tiempo de respuesta: ${respDur}`;
@@ -1185,50 +1205,44 @@ function renderResponseModule() {
   }
 }
 
-addDailyRowBtn.addEventListener("click", () => addDailyRow());
-
 responseForm.addEventListener("submit", (e) => {
   e.preventDefault();
 
   const checkedOrgs = Array.from(
     document.querySelectorAll("#respOrgsGroup input[type='checkbox']:checked")
   ).map((el) => el.value);
-  const otherOrg = document.getElementById("respOtherOrg").value.trim();
-  if (otherOrg) checkedOrgs.push(otherOrg);
 
-  const dailyProgress = Array.from(dailyContainer.querySelectorAll(".daily-row")).map((row) => {
-    const inputs = row.querySelectorAll("input");
-    return {
-      date: inputs[0].value,
-      hectares: parseFloat(inputs[1].value) || 0,
-      note: inputs[2].value.trim(),
-    };
-  });
+  const todayHa = parseFloat(document.getElementById("respTodayHa").value) || 0;
+  const todayDate = document.getElementById("respTodayDate").value || new Date().toISOString().slice(0, 10);
+  const selectedState = document.getElementById("respState").value;
 
   const newEvent = {
     id: `resp-${Date.now()}`,
     eventName: document.getElementById("respEventName").value.trim(),
-    state: document.getElementById("respState").value,
+    state: selectedState,
+    municipality: document.getElementById("respMunicipality").value,
+    parish: document.getElementById("respParish").value.trim(),
     activationTime: document.getElementById("respActivationTime").value,
     arrivalTime: document.getElementById("respArrivalTime").value,
     fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
     units: document.getElementById("respUnits").value.trim(),
     organisms: checkedOrgs,
-    dailyProgress,
+    dailyProgress: [{ date: todayDate, hectares: todayHa, note: "Despliegue inicial" }],
   };
 
   const current = loadResponseEvents();
   saveResponseEvents([newEvent, ...current]);
   responseForm.reset();
-  dailyContainer.replaceChildren();
-  addDailyRow();
+  populateMunicipalities(selectedState);
+  document.getElementById("respState").value = selectedState;
+  setDefaultFormDates();
   renderResponseModule();
 });
 
 exportCsvBtn.addEventListener("click", () => {
   const events = loadResponseEvents();
   const rows = [
-    ["Evento", "Estado", "Hora Activacion", "Hora Llegada", "Combatientes", "Organismos", "Unidades", "Fecha Dia", "Superficie Combatida (ha)", "Observacion"],
+    ["Evento", "Estado", "Municipio", "Parroquia", "Hora Activacion", "Hora Llegada", "Combatientes", "Organismos", "Unidades", "Fecha Dia", "Superficie Combatida (ha)", "Observacion"],
   ];
   for (const ev of events) {
     const orgs = (ev.organisms || []).join("; ");
@@ -1236,6 +1250,8 @@ exportCsvBtn.addEventListener("click", () => {
       rows.push([
         ev.eventName,
         ev.state,
+        ev.municipality || "",
+        ev.parish || "",
         ev.activationTime,
         ev.arrivalTime,
         ev.fighters,
@@ -1257,8 +1273,7 @@ exportCsvBtn.addEventListener("click", () => {
   URL.revokeObjectURL(url);
 });
 
-// Inicializar formulario con 1 fila diaria y renderizar bitácora
-addDailyRow();
+setDefaultFormDates();
 renderResponseModule();
 
 // Ventana flotante en esquina del mapa al seleccionar un área de incendio
@@ -1327,6 +1342,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
 
     const lines = [
+      `Ubicación: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Combatientes en sitio: ${totalFighters}`,
       `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
@@ -1372,7 +1388,10 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     const nameInput = document.getElementById("respEventName");
     const stateInput = document.getElementById("respState");
     if (nameInput) nameInput.value = `Incendio ${hotspot.zone}`;
-    if (stateInput) stateInput.value = hotspot.state;
+    if (stateInput) {
+      stateInput.value = hotspot.state;
+      populateMunicipalities(hotspot.state);
+    }
     document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
   });
 
@@ -1680,6 +1699,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
       `Evento: ${latest.eventName}`,
+      `Jurisdicción: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})`,
       `Combatientes desplegados: ${totalFighters} efectivos`,

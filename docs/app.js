@@ -1480,14 +1480,73 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const span = Math.max(maxLat - minLat, maxLon - minLon, 0.008);
   const centerLat = (minLat + maxLat) / 2;
   const centerLon = (minLon + maxLon) / 2;
-  const drawScale = 340 / span;
-  const cx = mapX + mapW / 2;
-  const cy = mapY + mapH / 2 + 10;
 
-  const project = (lat, lon) => [
-    cx + (lon - centerLon) * drawScale,
-    cy - (lat - centerLat) * drawScale,
-  ];
+  // Calcular zoom Web Mercator ideal para el tamaño del perímetro
+  let zoom = 13;
+  if (span > 0.18) zoom = 10;
+  else if (span > 0.09) zoom = 11;
+  else if (span > 0.04) zoom = 12;
+
+  const worldSize = 256 * Math.pow(2, zoom);
+  const latLonToWorldPx = (lat, lon) => {
+    const sinLat = Math.sin((lat * Math.PI) / 180);
+    const wx = ((lon + 180) / 360) * worldSize;
+    const wy = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * worldSize;
+    return [wx, wy];
+  };
+
+  const [centerWx, centerWy] = latLonToWorldPx(centerLat, centerLon);
+  const originWx = centerWx - mapW / 2;
+  const originWy = centerWy - mapH / 2;
+
+  const project = (lat, lon) => {
+    const [wx, wy] = latLonToWorldPx(lat, lon);
+    return [mapX + (wx - originWx), mapY + (wy - originWy)];
+  };
+
+  // Cargar y dibujar tiles reales del mapa satelital (Esri World Imagery, CORS=*)
+  const startTileX = Math.floor(originWx / 256);
+  const endTileX = Math.floor((originWx + mapW) / 256);
+  const startTileY = Math.floor(originWy / 256);
+  const endTileY = Math.floor((originWy + mapH) / 256);
+
+  const loadTile = (url) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+  const tilePromises = [];
+  for (let tx = startTileX; tx <= endTileX; tx++) {
+    for (let ty = startTileY; ty <= endTileY; ty++) {
+      const satUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
+      tilePromises.push(
+        loadTile(satUrl).then((img) => ({
+          img,
+          dx: mapX + tx * 256 - originWx,
+          dy: mapY + ty * 256 - originWy,
+        }))
+      );
+    }
+  }
+  const tiles = await Promise.all(tilePromises);
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(mapX, mapY, mapW, mapH);
+  ctx.clip();
+
+  for (const t of tiles) {
+    if (t.img) {
+      ctx.drawImage(t.img, t.dx, t.dy, 256, 256);
+    }
+  }
+  // Ligero contraste para que resalte el perímetro y las etiquetas
+  ctx.fillStyle = "rgba(11, 17, 26, 0.22)";
+  ctx.fillRect(mapX, mapY, mapW, mapH);
 
   // Dibujar contorno del perímetro
   const riskHex = riskColor(hotspot.risk.level);
@@ -1498,7 +1557,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
+  ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
   ctx.fill();
   ctx.strokeStyle = riskHex;
   ctx.lineWidth = 3.5;
@@ -1516,13 +1575,21 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const ax = hx + Math.cos(windRad) * arrowLen;
   const ay = hy + Math.sin(windRad) * arrowLen;
   ctx.strokeStyle = "#38bdf8";
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 3.5;
   ctx.setLineDash([7, 5]);
   ctx.beginPath();
   ctx.moveTo(hx, hy);
   ctx.lineTo(ax, ay);
   ctx.stroke();
   ctx.setLineDash([]);
+
+  ctx.fillStyle = "rgba(11, 17, 26, 0.78)";
+  ctx.fillRect(mapX, mapY, mapW, 42);
+  ctx.fillRect(mapX, mapY + mapH - 32, mapW, 32);
+
+  ctx.fillStyle = "#e7eef8";
+  ctx.font = "bold 15px system-ui, sans-serif";
+  ctx.fillText("PERÍMETRO SATELITAL (NASA FIRMS)", mapX + 14, mapY + 26);
 
   ctx.fillStyle = "#38bdf8";
   ctx.font = "bold 14px system-ui, sans-serif";
@@ -1533,12 +1600,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   );
 
   // Coordenadas e indicador Norte
-  ctx.fillStyle = "#93a6c2";
+  ctx.fillStyle = "#cbd5e1";
   ctx.font = "13px system-ui, sans-serif";
-  ctx.fillText(`Coord. centro: ${hotspot.lat.toFixed(4)}° N, ${hotspot.lon.toFixed(4)}° O`, mapX + 18, mapY + mapH - 18);
+  ctx.fillText(`Coord. centro: ${hotspot.lat.toFixed(4)}° N, ${hotspot.lon.toFixed(4)}° O`, mapX + 14, mapY + mapH - 11);
   ctx.fillStyle = "#e7eef8";
   ctx.font = "bold 16px system-ui, sans-serif";
-  ctx.fillText("N ▲", mapX + mapW - 46, mapY + 32);
+  ctx.fillText("N ▲", mapX + mapW - 46, mapY + 27);
+  ctx.restore();
 
   // Panel derecho: Información técnica y brigadas
   const infoX = 592;

@@ -718,8 +718,13 @@ async function fetchOpenMeteoClient(lat, lon) {
 }
 
 function inferState(lat, lon) {
-  if (lat < 8.15 || lon < -71.9) return "Táchira";
-  if (lat > 8.95 && lon > -70.95) return "Trujillo";
+  // Delimitación más precisa de la Zona Andina (Táchira, Mérida, Trujillo) vs piedemonte/llanos
+  if (lat < 8.15 && lon <= -71.45) return "Táchira";
+  if (lat < 8.15 && lon > -71.45) return "Barinas / Apure";
+  if (lat >= 8.15 && lat <= 9.05 && lon <= -71.85) return "Zulia / Sur del Lago";
+  if (lat > 9.05 && lon <= -71.0) return "Zulia / Trujillo";
+  if (lat >= 8.88 && lon > -71.0) return "Trujillo";
+  if (lat >= 8.15 && lon > -70.65) return "Barinas";
   return "Mérida";
 }
 
@@ -800,7 +805,12 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
   }
 
   if (stateFilter !== "all") {
-    rawHotspots = rawHotspots.filter((h) => h.state.toLowerCase() === stateFilter.toLowerCase());
+    rawHotspots = rawHotspots.filter((h) => h.state.toLowerCase().includes(stateFilter.toLowerCase()));
+  } else {
+    // Por defecto mostrar focos de los 3 estados andinos (Táchira, Mérida, Trujillo)
+    rawHotspots = rawHotspots.filter((h) =>
+      ["Táchira", "Mérida", "Trujillo"].some((s) => h.state.includes(s))
+    );
   }
 
   const enrichedHotspots = await Promise.all(

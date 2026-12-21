@@ -459,6 +459,7 @@ body {
   padding: 0.25rem 0.55rem;
   cursor: pointer;
   font-size: 0.75rem;
+  white-space: nowrap;
 }
 
 .response-kpis {
@@ -519,7 +520,7 @@ body {
 
 .form-row-3 {
   display: grid;
-  grid-template-columns: 1fr 1fr 1fr;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 0.55rem;
 }
 
@@ -529,10 +530,13 @@ body {
   gap: 0.25rem;
   font-size: 0.76rem;
   color: var(--muted);
+  min-width: 0;
 }
 
 .field input,
 .field select {
+  width: 100%;
+  min-width: 0;
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);

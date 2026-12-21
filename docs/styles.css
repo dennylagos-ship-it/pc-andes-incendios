@@ -491,7 +491,7 @@ body {
 
 .response-grid {
   display: grid;
-  grid-template-columns: 440px 1fr;
+  grid-template-columns: minmax(0, 480px) minmax(0, 1fr);
   gap: 1rem;
 }
 
@@ -504,6 +504,8 @@ body {
   display: flex;
   flex-direction: column;
   gap: 0.7rem;
+  min-width: 0;
+  overflow: hidden;
 }
 
 .response-form h3,

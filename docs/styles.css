@@ -743,3 +743,16 @@ body.sidebar-collapsed .workspace {
 body.sidebar-collapsed .side-panel {
   display: none;
 }
+
+.app-footer {
+  text-align: center;
+  padding: 0.75rem 1.25rem 1.25rem;
+  font-size: 0.78rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+  margin-top: auto;
+}
+
+body.kiosk-mode .app-footer {
+  display: none;
+}

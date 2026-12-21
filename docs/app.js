@@ -2028,7 +2028,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   // Pie de imagen
   ctx.fillStyle = "#93a6c2";
   ctx.font = "13px system-ui, sans-serif";
-  ctx.fillText("Fuente: NASA FIRMS (VIIRS) + Open-Meteo • Sistema SIRE-Andes Protección Civil", infoX, 728);
+  ctx.fillText("Fuente: NASA FIRMS (VIIRS) + Open-Meteo • © 2026 Lcdo. Esp. Denny Lagos", infoX, 728);
 
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) return;
@@ -2601,7 +2601,7 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
       doc.setFontSize(6.6);
       doc.text("Dirección: Sector Pueblo Nuevo, frente a la Plaza Monumental de Toros, San Cristóbal, Estado Táchira.", 105, 280.5, { align: "center" });
       doc.text("Contacto: (58-276) 5165460- 3531907. Correo: inaprocetpotencia@gmail.com – contacto@proteccionciviltachira.com", 105, 284, { align: "center" });
-      doc.text("Web: http://www.proteccionciviltachira.com", 105, 287.5, { align: "center" });
+      doc.text("Web: http://www.proteccionciviltachira.com  |  © 2026 Lcdo. Esp. Denny Lagos", 105, 287.5, { align: "center" });
     };
 
     drawOfficialHeaderAndFooter();

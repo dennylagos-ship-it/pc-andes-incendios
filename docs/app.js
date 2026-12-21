@@ -8,6 +8,8 @@ let protectedLayer = null;
 let stationsLayer = null;
 let townsLayer = null;
 let distanceLineLayer = null;
+let hydroOverlayLayer = null;
+let nearbyWaterwaysLayer = null;
 
 if (HAS_LEAFLET) {
   map = L.map("map", {
@@ -33,6 +35,15 @@ if (HAS_LEAFLET) {
     attribution: "© OpenStreetMap",
   });
 
+  hydroOverlayLayer = L.tileLayer(
+    "https://services.arcgisonline.com/arcgis/rest/services/Reference/World_Hydro_Reference_Overlay/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 18,
+      opacity: 0.78,
+      attribution: "© Esri Hydro Overlay",
+    }
+  );
+
   topoLayer.addTo(map);
 
   hotspotsLayer = L.layerGroup().addTo(map);
@@ -41,6 +52,7 @@ if (HAS_LEAFLET) {
   stationsLayer = L.layerGroup().addTo(map);
   townsLayer = L.layerGroup().addTo(map);
   distanceLineLayer = L.layerGroup().addTo(map);
+  nearbyWaterwaysLayer = L.layerGroup().addTo(map);
 
   L.control.layers(
     {
@@ -52,6 +64,7 @@ if (HAS_LEAFLET) {
       "Focos de Calor": hotspotsLayer,
       "Vectores de Viento": windVectorsLayer,
       "Poblados Principales": townsLayer,
+      "Ríos y Quebradas (Esri)": hydroOverlayLayer,
       "Estaciones Clima": stationsLayer,
       "Áreas Protegidas (Geocercas)": protectedLayer,
     },
@@ -242,6 +255,7 @@ function renderMapLayers(data) {
   stationsLayer.clearLayers();
   townsLayer?.clearLayers();
   distanceLineLayer?.clearLayers();
+  nearbyWaterwaysLayer?.clearLayers();
 
   for (const town of MAIN_TOWNS) {
     const tIcon = L.divIcon({
@@ -696,6 +710,69 @@ const MAIN_TOWNS = [
   { name: "Sabana de Mendoza", state: "Trujillo", lat: 9.4361, lon: -70.7722 },
   { name: "Carache", state: "Trujillo", lat: 9.6333, lon: -70.2333 },
 ];
+
+const ANDEAN_BASINS = [
+  { name: "Cuenca del Río Táchira", system: "Vertiente Lago de Maracaibo / Catatumbo", lat: 7.82, lon: -72.43 },
+  { name: "Cuenca del Río Torbes", system: "Vertiente Orinoco (Apure)", lat: 7.77, lon: -72.21 },
+  { name: "Cuenca del Río Quinimarí", system: "Vertiente Orinoco (Apure)", lat: 7.56, lon: -72.25 },
+  { name: "Cuenca del Río Uribante", system: "Vertiente Orinoco (Apure)", lat: 7.88, lon: -71.85 },
+  { name: "Cuenca del Río Grita / Escalante", system: "Vertiente Lago de Maracaibo", lat: 8.15, lon: -72.18 },
+  { name: "Cuenca del Río Chama", system: "Vertiente Lago de Maracaibo", lat: 8.58, lon: -71.32 },
+  { name: "Cuenca del Río Mocotíes", system: "Vertiente Lago de Maracaibo", lat: 8.35, lon: -71.72 },
+  { name: "Cuenca del Río Motatán", system: "Vertiente Lago de Maracaibo", lat: 9.25, lon: -70.62 },
+  { name: "Cuenca del Río Boconó", system: "Vertiente Orinoco (Portuguesa)", lat: 9.22, lon: -70.24 },
+];
+
+function inferAndeanBasin(lat, lon) {
+  let closest = ANDEAN_BASINS[0];
+  let best = Infinity;
+  for (const b of ANDEAN_BASINS) {
+    const d = haversineKm(lat, lon, b.lat, b.lon);
+    if (d < best) {
+      best = d;
+      closest = b;
+    }
+  }
+  return closest;
+}
+
+const waterwaysCache = new Map();
+
+async function fetchNearbyWaterways(lat, lon, radiusM = 4000) {
+  const key = `${lat.toFixed(2)},${lon.toFixed(2)}`;
+  if (waterwaysCache.has(key)) return waterwaysCache.get(key);
+
+  const query = `[out:json][timeout:8];(way["waterway"~"^(river|stream)$"]["name"](around:${radiusM},${lat},${lon}););out geom;`;
+  try {
+    const resp = await fetch("https://overpass-api.de/api/interpreter", {
+      method: "POST",
+      body: `data=${encodeURIComponent(query)}`,
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    });
+    if (!resp.ok) throw new Error("Overpass error");
+    const json = await resp.json();
+    const byName = new Map();
+    for (const el of json.elements || []) {
+      const name = el.tags?.name;
+      if (!name || !Array.isArray(el.geometry)) continue;
+      const coords = el.geometry.map((g) => [g.lat, g.lon]);
+      if (!byName.has(name)) {
+        byName.set(name, {
+          name,
+          type: el.tags?.waterway === "river" ? "Río" : "Quebrada/Arroyo",
+          paths: [coords],
+        });
+      } else {
+        byName.get(name).paths.push(coords);
+      }
+    }
+    const list = Array.from(byName.values()).slice(0, 8);
+    waterwaysCache.set(key, list);
+    return list;
+  } catch {
+    return [];
+  }
+}
 
 function nearestMainTowns(lat, lon, count = 3) {
   return MAIN_TOWNS.map((town) => ({
@@ -1529,15 +1606,18 @@ if (closeOverlayBtn && mapIncidentOverlay) {
   closeOverlayBtn.addEventListener("click", () => {
     mapIncidentOverlay.classList.add("hidden");
     distanceLineLayer?.clearLayers();
+    nearbyWaterwaysLayer?.clearLayers();
   });
 }
 
-function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
+async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
   if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
 
+  const basinInfo = inferAndeanBasin(hotspot.lat, hotspot.lon);
   const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
   if (HAS_LEAFLET && map && distanceLineLayer) {
     distanceLineLayer.clearLayers();
+    nearbyWaterwaysLayer?.clearLayers();
     const lineColors = ["#0c1e3e", "#1e3a8a", "#0f172a"];
     topTowns.forEach((townInfo, idx) => {
       const lColor = lineColors[idx % lineColors.length];
@@ -1577,6 +1657,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     `Superficie detectada: ~${areaHa} ha (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"}) • Riesgo ${hotspot.risk.level}`,
     `Clima: ${hotspot.weather.temperature_c} °C | ${hotspot.weather.humidity_pct}% HR | Viento ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}`,
     `3 ciudades cercanas: ${townsSummary}`,
+    `Cuenca hidrográfica: ${basinInfo.name} (${basinInfo.system})`,
     `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
   ];
   for (const text of satLines) {
@@ -1591,6 +1672,10 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     }
     satBlock.appendChild(p);
   }
+  const hydroLine = document.createElement("div");
+  hydroLine.className = "overlay-muted";
+  hydroLine.textContent = "Quebradas/ríos cercanos (≤ 4 km): consultando...";
+  satBlock.appendChild(hydroLine);
   overlayBodyEl.appendChild(satBlock);
 
   // Bloque 2: Resumen de unidades, combatientes y horas de respuesta específico para ESTE incendio
@@ -1704,6 +1789,31 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
 
   overlayBodyEl.appendChild(respBlock);
   mapIncidentOverlay.classList.remove("hidden");
+
+  // Consultar quebradas/ríos cercanos en tiempo real y dibujarlos en azul en el mapa
+  fetchNearbyWaterways(hotspot.lat, hotspot.lon, 4000).then((streams) => {
+    if (streams.length === 0) {
+      hydroLine.textContent = "Quebradas/ríos cercanos (≤ 4 km): sin cauces con nombre mapeados en OSM.";
+      return;
+    }
+    hydroLine.className = "";
+    hydroLine.style.color = "#7dd3fc";
+    hydroLine.textContent = `Quebradas/ríos (≤ 4 km): ${streams.map((s) => s.name).join(", ")}`;
+    if (HAS_LEAFLET && nearbyWaterwaysLayer) {
+      nearbyWaterwaysLayer.clearLayers();
+      for (const s of streams) {
+        for (const path of s.paths) {
+          L.polyline(path, {
+            color: "#0284c7",
+            weight: 3,
+            opacity: 0.9,
+          })
+            .bindTooltip(`${s.type}: ${s.name}`)
+            .addTo(nearbyWaterwaysLayer);
+        }
+      }
+    }
+  });
 }
 
 function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight) {
@@ -1992,6 +2102,10 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   };
 
   const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
+  const basinInfo = inferAndeanBasin(hotspot.lat, hotspot.lon);
+  const streams = await fetchNearbyWaterways(hotspot.lat, hotspot.lon, 4000);
+  const streamsLine =
+    streams.length > 0 ? streams.map((s) => s.name).join(", ") : "Sin cauces con nombre en 4 km";
   const townsLine = topTowns.map((t, i) => `${i + 1}. ${t.name} (${t.distance_km} km)`).join("  |  ");
   drawCard("RESUMEN DEL ÁREA AFECTADA Y CLIMA", [
     `Fecha de detección satelital: ${satDateLabel} (${hotspot.satellite || "VIIRS"})`,
@@ -2000,7 +2114,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `Nivel de riesgo: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)  |  Temp: ${hotspot.weather.temperature_c} °C  |  HR: ${hotspot.weather.humidity_pct}%`,
     `Viento: ${hotspot.weather.wind_speed_kmh} km/h hacia ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_to_deg}°)`,
     `3 ciudades cercanas: ${townsLine}`,
-    `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
+    `Cuenca: ${basinInfo.name} | Cauces ≤ 4 km: ${streamsLine}`,
   ], riskHex);
 
   if (matchingEvents && matchingEvents.length > 0) {
@@ -2640,6 +2754,9 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     doc.setTextColor(70, 80, 95);
     const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
     const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
+    const basinInfo = inferAndeanBasin(hotspot.lat, hotspot.lon);
+    const streams = await fetchNearbyWaterways(hotspot.lat, hotspot.lon, 4000);
+    const streamsText = streams.length > 0 ? streams.map((s) => s.name).join(", ") : "Sin cauces con nombre en 4 km";
     const townsText = topTowns.map((t, i) => `${i + 1}) ${t.name} (${t.distance_km} km)`).join("  ");
     doc.setTextColor(12, 30, 62);
     doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
@@ -2648,7 +2765,11 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     doc.setFont("helvetica", "bold");
     doc.setFontSize(9.5);
     doc.text(`3 ciudades cercanas: ${townsText}`, 14, y);
+    y += 4.5;
     doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.8);
+    doc.setTextColor(12, 74, 110);
+    doc.text(`Cuenca: ${basinInfo.name} (${basinInfo.system})  |  Quebradas/Ríos ≤ 4 km: ${streamsText}`, 14, y);
     doc.setFontSize(9);
     y += 5;
     doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);

@@ -1603,9 +1603,10 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   ctx.fillStyle = "#f97316";
   ctx.fillRect(0, 94, canvas.width, 4);
 
-  // Cargar logo de Protección Civil (mismo origen)
+  // Cargar logo de Protección Civil (mismo origen) para cabecera y marca de agua
+  let logoImg = null;
   try {
-    const logoImg = await new Promise((resolve, reject) => {
+    logoImg = await new Promise((resolve, reject) => {
       const img = new Image();
       img.onload = () => resolve(img);
       img.onerror = reject;
@@ -1619,19 +1620,20 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     ctx.drawImage(logoImg, 22, 16, 64, 64);
     ctx.restore();
   } catch {
-    // Continuar sin logo si falla carga
+    logoImg = null;
   }
 
   ctx.fillStyle = "#e7eef8";
   ctx.font = "bold 24px system-ui, sans-serif";
   ctx.fillText("PROTECCIÓN CIVIL — ZONA ANDINA DE VENEZUELA", 104, 42);
   ctx.fillStyle = "#93a6c2";
-  ctx.font = "16px system-ui, sans-serif";
+  ctx.font = "15px system-ui, sans-serif";
   const nowStr = new Intl.DateTimeFormat("es-VE", {
     dateStyle: "medium",
     timeStyle: "short",
   }).format(new Date());
-  ctx.fillText(`Reporte de Situación de Incendio • ${hotspot.state} • ${nowStr}`, 104, 72);
+  const satDateLabel = hotspot.acq_datetime || hotspot.acq_date || "N/D";
+  ctx.fillText(`Fecha imagen satelital: ${satDateLabel}  •  Estado: ${hotspot.state}  •  Emitido: ${nowStr}`, 104, 72);
 
   // Panel izquierdo: Croquis del perímetro del incendio
   const mapX = 28;
@@ -1843,6 +1845,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   };
 
   drawCard("RESUMEN DEL ÁREA AFECTADA Y CLIMA", [
+    `Fecha de detección satelital: ${satDateLabel} (${hotspot.satellite || "VIIRS"})`,
     `Sector / Zona: ${hotspot.zone} (${hotspot.state})`,
     `Superficie afectada estimada: ${areaHa} hectáreas (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"} VIIRS)`,
     `Nivel de riesgo de propagación: ${hotspot.risk.level.toUpperCase()} (${hotspot.risk.score}/100)`,
@@ -1878,6 +1881,21 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     ], "#38bdf8");
   }
 
+  // Marca de agua con el logo de Protección Civil Táchira sobre el área informativa
+  if (logoImg) {
+    ctx.save();
+    ctx.globalAlpha = 0.09;
+    const wmSize = 340;
+    const wmX = infoX + (infoW - wmSize) / 2;
+    const wmY = 230;
+    ctx.beginPath();
+    ctx.arc(wmX + wmSize / 2, wmY + wmSize / 2, wmSize / 2, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logoImg, wmX, wmY, wmSize, wmSize);
+    ctx.restore();
+  }
+
   // Pie de imagen
   ctx.fillStyle = "#93a6c2";
   ctx.font = "13px system-ui, sans-serif";
@@ -1886,7 +1904,8 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const blob = await new Promise((resolve) => canvas.toBlob(resolve, "image/png"));
   if (!blob) return;
 
-  const fileName = `reporte-incendio-${hotspot.state.toLowerCase().replace(/\s+/g, "-")}.png`;
+  const dateSlug = (hotspot.acq_date || new Date().toISOString().slice(0, 10)).replace(/[^0-9-]/g, "");
+  const fileName = `reporte-incendio-${hotspot.state.toLowerCase().replace(/\s+/g, "-")}-${dateSlug}.png`;
   const summaryText =
     `🔥 *REPORTE PROTECCIÓN CIVIL (${hotspot.state.toUpperCase()})*\n` +
     `📍 *Zona:* ${hotspot.zone}\n` +

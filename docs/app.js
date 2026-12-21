@@ -949,41 +949,7 @@ if (typeof firebase !== "undefined") {
   }
 }
 
-const DEFAULT_RESPONSE_EVENTS = [
-  {
-    id: "resp-1",
-    eventName: "Sector Chorro El Indio",
-    state: "Táchira",
-    municipality: "San Cristóbal",
-    parish: "San Juan Bautista",
-    activationTime: "2026-12-19T08:15",
-    arrivalTime: "2026-12-19T08:52",
-    fighters: 28,
-    units: "Unidad Forestal PC-01, Cisterna Bomberos 04, Dron Táctico",
-    organisms: ["Protección Civil", "INPARQUES / Forestales", "Bomberos", "GNB Guardería"],
-    dailyProgress: [
-      { date: "2026-12-19", hectares: 18.5, note: "Contención flanco norte" },
-      { date: "2026-12-20", hectares: 26.0, note: "Control perímetro sur" },
-      { date: "2026-12-21", hectares: 11.2, note: "Guardia de cenizas" },
-    ],
-  },
-  {
-    id: "resp-2",
-    eventName: "Vertiente Sur — Ejido / Las González",
-    state: "Mérida",
-    municipality: "Campo Elías",
-    parish: "Montalbán",
-    activationTime: "2026-12-20T13:10",
-    arrivalTime: "2026-12-20T13:45",
-    fighters: 16,
-    units: "Unidad Ataque Rápido PC-Mérida, Camioneta Forestal INPARQUES",
-    organisms: ["Protección Civil", "INPARQUES / Forestales", "Voluntarios"],
-    dailyProgress: [
-      { date: "2026-12-20", hectares: 14.0, note: "Ataque directo" },
-      { date: "2026-12-21", hectares: 9.5, note: "Extinción focos secundarios" },
-    ],
-  },
-];
+const DEFAULT_RESPONSE_EVENTS = [];
 
 const MUNICIPALITIES_BY_STATE = {
   Táchira: [
@@ -1011,11 +977,11 @@ function loadResponseEvents() {
   }
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return DEFAULT_RESPONSE_EVENTS;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_RESPONSE_EVENTS;
+    return Array.isArray(parsed) ? parsed.filter((ev) => ev.id !== "resp-1" && ev.id !== "resp-2") : [];
   } catch {
-    return DEFAULT_RESPONSE_EVENTS;
+    return [];
   }
 }
 
@@ -1053,9 +1019,7 @@ function initFirestoreSync() {
     .onSnapshot(
       (snapshot) => {
         if (snapshot.empty) {
-          // Sembrar eventos iniciales la primera vez que la colección esté vacía
-          DEFAULT_RESPONSE_EVENTS.forEach((ev) => upsertEventInCloud(ev));
-          firestoreEventsCache = DEFAULT_RESPONSE_EVENTS;
+          firestoreEventsCache = [];
         } else {
           const items = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
           items.sort((a, b) => String(b.activationTime || "").localeCompare(String(a.activationTime || "")));

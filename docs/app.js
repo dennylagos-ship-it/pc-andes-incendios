@@ -222,6 +222,41 @@ function convexHull(points) {
   return lower.concat(upper);
 }
 
+function polygonAreaHectares(ring) {
+  if (!Array.isArray(ring) || ring.length < 3) return 0;
+  const R = 6371000;
+  const toRad = (d) => (d * Math.PI) / 180;
+  let area = 0;
+  for (let i = 0; i < ring.length; i++) {
+    const [lat1, lon1] = ring[i];
+    const [lat2, lon2] = ring[(i + 1) % ring.length];
+    area += toRad(lon2 - lon1) * (2 + Math.sin(toRad(lat1)) + Math.sin(toRad(lat2)));
+  }
+  const sqMeters = Math.abs((area * R * R) / 2);
+  return Math.round((sqMeters / 10000) * 10) / 10;
+}
+
+function estimateSinglePixelHectares(frp) {
+  const val = Number(frp) || 10;
+  if (val < 5) return 3.5;
+  if (val < 12) return 6.8;
+  if (val < 25) return 10.5;
+  return VIIRS_PIXEL_HECTARES;
+}
+
+function deduplicateHotspots(items, minDistKm = 0.28) {
+  const kept = [];
+  for (const item of items) {
+    const dup = kept.find((k) => haversineKm(k.lat, k.lon, item.lat, item.lon) <= minDistKm);
+    if (dup) {
+      if ((item.frp || 0) > (dup.frp || 0)) dup.frp = item.frp;
+    } else {
+      kept.push({ ...item });
+    }
+  }
+  return kept;
+}
+
 function clusterHotspots(hotspots, maxDistKm = 4.5) {
   const visited = new Set();
   const clusters = [];
@@ -296,9 +331,10 @@ function renderMapLayers(data) {
       .addTo(stationsLayer);
   }
 
-  // Agrupar detecciones FIRMS cercanas y dibujar el contorno de cada zona de detección
+  // Agrupar detecciones FIRMS cercanas y calcular el área geodésica real del perímetro
   const clusters = clusterHotspots(data.hotspots, 5.5);
   const hotspotClusterMap = new Map();
+  let exactTotalAreaHa = 0;
 
   for (const group of clusters) {
     const maxRisk = group.some((g) => g.risk.level === "Extremo")
@@ -309,40 +345,62 @@ function renderMapLayers(data) {
       ? "Moderado"
       : "Bajo";
     const zoneColor = riskColor(maxRisk);
-    const totalClusterHa = Number(group.reduce((s, g) => s + g.area_ha, 0).toFixed(1));
 
     let groupContour = null;
-    if (group.length >= 2) {
-      // Margen de ~450m alrededor de cada punto para que el contorno abrace toda la zona FIRMS
+    let totalClusterHa = 0;
+    if (group.length >= 3) {
+      // Margen de ~220m (semi-ancho de píxel VIIRS) para obtener área geodésica realista
       const paddedPts = [];
       for (const pt of group) {
         for (const deg of [0, 60, 120, 180, 240, 300]) {
-          paddedPts.push(destinationPoint(pt.lat, pt.lon, deg, 0.45));
+          paddedPts.push(destinationPoint(pt.lat, pt.lon, deg, 0.22));
         }
       }
       groupContour = convexHull(paddedPts);
+      totalClusterHa = polygonAreaHectares(groupContour);
       const contourPoly = L.polygon(groupContour, {
         color: zoneColor,
         weight: 2.2,
         opacity: 0.95,
         fillColor: zoneColor,
-        fillOpacity: 0.08,
+        fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
 
       contourPoly.bindTooltip(
-        `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
+        `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha (geodésico) • Riesgo ${maxRisk}`
       );
       contourPoly.on("click", () =>
         showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
       );
+    } else if (group.length === 2) {
+      const paddedPts = [];
+      for (const pt of group) {
+        for (const deg of [0, 90, 180, 270]) {
+          paddedPts.push(destinationPoint(pt.lat, pt.lon, deg, 0.2));
+        }
+      }
+      groupContour = convexHull(paddedPts);
+      totalClusterHa = Number(group.reduce((s, g) => s + g.area_ha, 0).toFixed(1));
+      const contourPoly = L.polygon(groupContour, {
+        color: zoneColor,
+        weight: 2.0,
+        opacity: 0.92,
+        fillColor: zoneColor,
+        fillOpacity: 0.1,
+      }).addTo(hotspotsLayer);
+      contourPoly.on("click", () =>
+        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
+      );
     } else {
-      // Foco aislado: contorno de celda VIIRS (~375m) sin relleno pesado
+      // Foco aislado: contorno proporcional al área estimada por FRP
       const pt = group[0];
+      totalClusterHa = pt.area_ha;
+      const halfSideKm = Math.sqrt((totalClusterHa * 10000) / 2) / 1000;
       groupContour = [
-        destinationPoint(pt.lat, pt.lon, 315, 0.32),
-        destinationPoint(pt.lat, pt.lon, 45, 0.32),
-        destinationPoint(pt.lat, pt.lon, 135, 0.32),
-        destinationPoint(pt.lat, pt.lon, 225, 0.32),
+        destinationPoint(pt.lat, pt.lon, 315, halfSideKm),
+        destinationPoint(pt.lat, pt.lon, 45, halfSideKm),
+        destinationPoint(pt.lat, pt.lon, 135, halfSideKm),
+        destinationPoint(pt.lat, pt.lon, 225, halfSideKm),
       ];
       const cellPoly = L.polygon(groupContour, {
         color: zoneColor,
@@ -354,6 +412,7 @@ function renderMapLayers(data) {
       cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, groupContour));
     }
 
+    exactTotalAreaHa += totalClusterHa;
     for (const pt of group) {
       hotspotClusterMap.set(pt.id, {
         areaHa: totalClusterHa,
@@ -361,6 +420,10 @@ function renderMapLayers(data) {
         contour: groupContour,
       });
     }
+  }
+  const kpiAreaEl = document.getElementById("kpiArea");
+  if (kpiAreaEl && data.hotspots.length > 0) {
+    kpiAreaEl.textContent = `${exactTotalAreaHa.toFixed(1)} ha`;
   }
 
   data.hotspots.forEach((h, idx) => {
@@ -917,9 +980,10 @@ async function fetchFirmsClient(mapKey, days = 3, limit = 80) {
     throw new Error(lastError || "Error consultando NASA FIRMS");
   }
 
-  // Ordenar por detección más reciente
+  // Deduplicar focos solapados entre satélites (<= 280 m) y ordenar por más reciente
   allItems.sort((a, b) => b.sort_key.localeCompare(a.sort_key));
-  return limit > 0 ? allItems.slice(0, limit) : allItems;
+  const deduped = deduplicateHotspots(allItems, 0.28);
+  return limit > 0 ? deduped.slice(0, limit) : deduped;
 }
 
 async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
@@ -951,7 +1015,10 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
     rawHotspots.map(async (h) => {
       const weather = await fetchOpenMeteoClient(h.lat, h.lon);
       const risk = computeFireRisk(weather.temperature_c, weather.humidity_pct, weather.wind_speed_kmh, h.frp);
-      const areaHa = Math.round((h.cluster_pixels || 1) * VIIRS_PIXEL_HECTARES * 10) / 10;
+      const areaHa =
+        h.cluster_pixels && h.cluster_pixels > 1
+          ? Math.round(h.cluster_pixels * VIIRS_PIXEL_HECTARES * 10) / 10
+          : estimateSinglePixelHectares(h.frp);
       const radiusM = Math.round(Math.sqrt((areaHa * 10000) / Math.PI) * 10) / 10;
       return {
         ...h,
@@ -2895,4 +2962,100 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
       triggerBtn.textContent = origText;
     }
   }
+}
+
+// ==========================================
+// CARGA DE PERÍMETRO GPS DE CAMPO (.geojson / .kml)
+// ==========================================
+const gpsPerimeterInput = document.getElementById("gpsPerimeterInput");
+let fieldGpsLayer = HAS_LEAFLET && map ? L.layerGroup().addTo(map) : null;
+
+function parseKmlRings(kmlText) {
+  const xml = new DOMParser().parseFromString(kmlText, "text/xml");
+  const coordsNodes = Array.from(xml.getElementsByTagName("coordinates"));
+  const rings = [];
+  for (const node of coordsNodes) {
+    const pts = node.textContent
+      .trim()
+      .split(/\s+/)
+      .map((pair) => {
+        const [lon, lat] = pair.split(",").map(Number);
+        return !Number.isNaN(lat) && !Number.isNaN(lon) ? [lat, lon] : null;
+      })
+      .filter(Boolean);
+    if (pts.length >= 3) rings.push(pts);
+  }
+  return rings;
+}
+
+function parseGeoJsonRings(jsonObj) {
+  const rings = [];
+  const extract = (geom) => {
+    if (!geom) return;
+    if (geom.type === "Polygon" && Array.isArray(geom.coordinates?.[0])) {
+      rings.push(geom.coordinates[0].map(([lon, lat]) => [lat, lon]));
+    } else if (geom.type === "MultiPolygon" && Array.isArray(geom.coordinates)) {
+      for (const poly of geom.coordinates) {
+        if (Array.isArray(poly?.[0])) {
+          rings.push(poly[0].map(([lon, lat]) => [lat, lon]));
+        }
+      }
+    } else if (geom.type === "GeometryCollection") {
+      (geom.geometries || []).forEach(extract);
+    }
+  };
+  if (jsonObj.type === "FeatureCollection") {
+    (jsonObj.features || []).forEach((f) => extract(f.geometry));
+  } else if (jsonObj.type === "Feature") {
+    extract(jsonObj.geometry);
+  } else {
+    extract(jsonObj);
+  }
+  return rings;
+}
+
+if (gpsPerimeterInput) {
+  gpsPerimeterInput.addEventListener("change", async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const text = await file.text();
+      const rings = file.name.toLowerCase().endsWith(".kml")
+        ? parseKmlRings(text)
+        : parseGeoJsonRings(JSON.parse(text));
+
+      if (rings.length === 0) {
+        alert("No se encontraron polígonos válidos en el archivo GPS.");
+        return;
+      }
+
+      fieldGpsLayer?.clearLayers();
+      let totalExactHa = 0;
+      const boundsPts = [];
+      for (const ring of rings) {
+        const ha = polygonAreaHectares(ring);
+        totalExactHa += ha;
+        boundsPts.push(...ring);
+        if (HAS_LEAFLET && fieldGpsLayer) {
+          L.polygon(ring, {
+            color: "#22c55e",
+            weight: 3,
+            fillColor: "#22c55e",
+            fillOpacity: 0.25,
+          })
+            .bindTooltip(`Perímetro GPS (${file.name}): ${ha.toFixed(2)} ha exactas`)
+            .addTo(fieldGpsLayer);
+        }
+      }
+      if (HAS_LEAFLET && map && boundsPts.length > 0) {
+        map.fitBounds(boundsPts, { padding: [30, 30] });
+      }
+      statusBanner.textContent = `Perímetro GPS de campo "${file.name}" cargado: superficie geodésica exacta = ${totalExactHa.toFixed(2)} ha.`;
+      statusBanner.classList.remove("hidden");
+    } catch (err) {
+      alert(`Error leyendo archivo GPS: ${err.message}`);
+    } finally {
+      gpsPerimeterInput.value = "";
+    }
+  });
 }

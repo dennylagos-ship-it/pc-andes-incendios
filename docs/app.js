@@ -1558,7 +1558,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
       const midLon = (hotspot.lon + townInfo.lon) / 2;
       const distLabel = L.divIcon({
         className: "distance-mid-label",
-        html: `<div style="background:rgba(255,255,255,0.92);color:#0c1e3e;border:1.5px solid #0c1e3e;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.35);">${idx + 1}. ${townInfo.name}: ${townInfo.distance_km} km</div>`,
+        html: `<div style="background:rgba(255,255,255,0.96);color:#000000;border:2px solid #0c1e3e;border-radius:999px;padding:2px 8px;font-size:11.5px;font-weight:900;white-space:nowrap;box-shadow:0 2px 5px rgba(0,0,0,0.4);">${idx + 1}. ${townInfo.name}: ${townInfo.distance_km} km</div>`,
         iconSize: [0, 0],
         iconAnchor: [45, 10],
       });
@@ -1581,7 +1581,14 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   ];
   for (const text of satLines) {
     const p = document.createElement("div");
-    p.textContent = text;
+    if (text.startsWith("3 ciudades cercanas:")) {
+      const strong = document.createElement("strong");
+      strong.style.color = "#fde68a";
+      strong.textContent = text;
+      p.appendChild(strong);
+    } else {
+      p.textContent = text;
+    }
     satBlock.appendChild(p);
   }
   overlayBodyEl.appendChild(satBlock);
@@ -1971,6 +1978,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     ctx.font = "15px system-ui, sans-serif";
     let textY = startY + 56;
     for (const ln of lines) {
+      if (ln.startsWith("3 ciudades cercanas:")) {
+        ctx.fillStyle = "#ffffff";
+        ctx.font = "bold 15.5px system-ui, sans-serif";
+      } else {
+        ctx.fillStyle = "#cbd5e1";
+        ctx.font = "15px system-ui, sans-serif";
+      }
       textY = wrapCanvasText(ctx, ln, infoX + 18, textY, infoW - 34, 22);
       textY += 4;
     }
@@ -2630,9 +2644,12 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     doc.setTextColor(12, 30, 62);
     doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
     y += 4.5;
+    doc.setTextColor(0, 0, 0);
     doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
     doc.text(`3 ciudades cercanas: ${townsText}`, 14, y);
     doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
     y += 5;
     doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);
     y += 8;

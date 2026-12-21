@@ -246,7 +246,7 @@ function renderMapLayers(data) {
   for (const town of MAIN_TOWNS) {
     const tIcon = L.divIcon({
       className: "town-pin",
-      html: `<div style="display:flex;align-items:center;gap:3px;white-space:nowrap;"><span style="width:7px;height:7px;border-radius:999px;background:#fbbf24;border:1px solid #0b111a;display:inline-block;"></span><span style="font-size:10px;font-weight:700;color:#fef3c7;text-shadow:0 1px 3px #000;">${town.name}</span></div>`,
+      html: `<div style="display:flex;align-items:center;gap:3px;white-space:nowrap;"><span style="width:7px;height:7px;border-radius:999px;background:#0c1e3e;border:1px solid #ffffff;display:inline-block;"></span><span style="font-size:10.5px;font-weight:700;color:#0c1e3e;text-shadow:0 0 3px #fff, 0 0 3px #fff;">${town.name}</span></div>`,
       iconSize: [0, 0],
       iconAnchor: [3, 3],
     });
@@ -1538,7 +1538,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
   if (HAS_LEAFLET && map && distanceLineLayer) {
     distanceLineLayer.clearLayers();
-    const lineColors = ["#fbbf24", "#38bdf8", "#a78bfa"];
+    const lineColors = ["#0c1e3e", "#1e3a8a", "#0f172a"];
     topTowns.forEach((townInfo, idx) => {
       const lColor = lineColors[idx % lineColors.length];
       L.polyline(
@@ -1550,7 +1550,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
           color: lColor,
           weight: idx === 0 ? 2.5 : 1.8,
           dashArray: "6, 6",
-          opacity: idx === 0 ? 0.95 : 0.8,
+          opacity: idx === 0 ? 0.95 : 0.85,
         }
       ).addTo(distanceLineLayer);
 
@@ -1558,7 +1558,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
       const midLon = (hotspot.lon + townInfo.lon) / 2;
       const distLabel = L.divIcon({
         className: "distance-mid-label",
-        html: `<div style="background:rgba(11,17,26,0.92);color:#f8fafc;border:1px solid ${lColor};border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;white-space:nowrap;">${idx + 1}. ${townInfo.name}: ${townInfo.distance_km} km</div>`,
+        html: `<div style="background:rgba(255,255,255,0.92);color:#0c1e3e;border:1.5px solid #0c1e3e;border-radius:999px;padding:2px 7px;font-size:10.5px;font-weight:700;white-space:nowrap;box-shadow:0 1px 4px rgba(0,0,0,0.35);">${idx + 1}. ${townInfo.name}: ${townInfo.distance_km} km</div>`,
         iconSize: [0, 0],
         iconAnchor: [45, 10],
       });
@@ -1820,11 +1820,11 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const centerLat = (minLat + maxLat) / 2;
   const centerLon = (minLon + maxLon) / 2;
 
-  // Calcular zoom Web Mercator ideal para el tamaño del perímetro
-  let zoom = 13;
-  if (span > 0.18) zoom = 10;
-  else if (span > 0.09) zoom = 11;
-  else if (span > 0.04) zoom = 12;
+  // Calcular zoom Web Mercator reducido a la mitad (más contexto territorial y ciudades)
+  let zoom = 11;
+  if (span > 0.18) zoom = 9;
+  else if (span > 0.09) zoom = 10;
+  else if (span > 0.04) zoom = 10;
 
   const worldSize = 256 * Math.pow(2, zoom);
   const latLonToWorldPx = (lat, lon) => {
@@ -2414,10 +2414,10 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
   const lats = contour.map((p) => p[0]);
   const lons = contour.map((p) => p[1]);
   const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lons) - Math.min(...lons), 0.01);
-  let zoom = 13;
-  if (span > 0.16) zoom = 10;
-  else if (span > 0.08) zoom = 11;
-  else if (span > 0.04) zoom = 12;
+  let zoom = 11;
+  if (span > 0.16) zoom = 9;
+  else if (span > 0.08) zoom = 10;
+  else if (span > 0.04) zoom = 10;
 
   const worldSize = 256 * Math.pow(2, zoom);
   const latLonToWorldPx = (lat, lon) => {
@@ -2627,9 +2627,12 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
     const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
     const townsText = topTowns.map((t, i) => `${i + 1}) ${t.name} (${t.distance_km} km)`).join("  ");
+    doc.setTextColor(12, 30, 62);
     doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
     y += 4.5;
+    doc.setFont("helvetica", "bold");
     doc.text(`3 ciudades cercanas: ${townsText}`, 14, y);
+    doc.setFont("helvetica", "normal");
     y += 5;
     doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);
     y += 8;

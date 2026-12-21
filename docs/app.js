@@ -1211,6 +1211,8 @@ responseForm.addEventListener("submit", (e) => {
   const checkedOrgs = Array.from(
     document.querySelectorAll("#respOrgsGroup input[type='checkbox']:checked")
   ).map((el) => el.value);
+  const otherOrg = document.getElementById("respOtherOrg")?.value.trim();
+  if (otherOrg) checkedOrgs.push(otherOrg);
 
   const todayHa = parseFloat(document.getElementById("respTodayHa").value) || 0;
   const todayDate = document.getElementById("respTodayDate").value || new Date().toISOString().slice(0, 10);

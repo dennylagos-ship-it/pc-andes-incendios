@@ -2230,21 +2230,26 @@ exportHistoryCsvBtn?.addEventListener("click", () => {
 // ==========================================
 // INFORME PDF HISTÓRICO (GOBERNACIÓN / PC TÁCHIRA)
 // ==========================================
-async function loadLocalLogoDataUrl() {
+async function loadImageAsDataUrl(src, format = "PNG") {
   try {
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
       i.onload = () => resolve(i);
       i.onerror = reject;
-      i.src = "./assets/pc-tachira-logo.jpg";
+      i.src = src;
     });
     const c = document.createElement("canvas");
     c.width = img.naturalWidth || 200;
     c.height = img.naturalHeight || 200;
     c.getContext("2d").drawImage(img, 0, 0);
-    return { dataUrl: c.toDataURL("image/jpeg", 0.92), img };
+    return {
+      dataUrl: c.toDataURL(format === "JPEG" ? "image/jpeg" : "image/png", 0.92),
+      img,
+      w: c.width,
+      h: c.height,
+    };
   } catch {
-    return { dataUrl: null, img: null };
+    return { dataUrl: null, img: null, w: 0, h: 0 };
   }
 }
 
@@ -2418,31 +2423,69 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
 
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
-    const { dataUrl: logoDataUrl, img: logoImg } = await loadLocalLogoDataUrl();
+    const [gobLogo, pcLogo, foot1, foot2] = await Promise.all([
+      loadImageAsDataUrl("./assets/header-logo-1.png", "PNG"),
+      loadImageAsDataUrl("./assets/header-logo-2.png", "PNG"),
+      loadImageAsDataUrl("./assets/footer-logo-1.png", "PNG"),
+      loadImageAsDataUrl("./assets/footer-logo-2.png", "PNG"),
+    ]);
+    const logoImg = pcLogo.img;
 
-    const drawOfficialHeader = () => {
-      doc.setFillColor(19, 28, 41);
-      doc.rect(0, 0, 210, 30, "F");
-      doc.setFillColor(249, 115, 22);
-      doc.rect(0, 30, 210, 1.5, "F");
-      if (logoDataUrl) {
-        doc.addImage(logoDataUrl, "JPEG", 12, 4, 22, 22);
+    const drawOfficialHeaderAndFooter = () => {
+      // Encabezado oficial blanco con logos institucionales (formato INAPROCET)
+      if (gobLogo.dataUrl) {
+        const gH = 11;
+        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 42;
+        doc.addImage(gobLogo.dataUrl, "PNG", 12, 6, Math.min(gW, 52), gH);
       }
-      doc.setTextColor(255, 255, 255);
+      if (pcLogo.dataUrl) {
+        const pH = 19;
+        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 17;
+        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5, pW, pH);
+      }
+
+      doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(11);
-      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 40, 10);
-      doc.setFontSize(10.5);
-      doc.text("PROTECCIÓN CIVIL TÁCHIRA", 40, 16.5);
+      doc.setFontSize(8.2);
+      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 105, 8.5, { align: "center" });
+      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 105, 12.5, { align: "center" });
+      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 105, 16.5, { align: "center" });
+      doc.text("INAPROCET", 105, 20.5, { align: "center" });
       doc.setFont("helvetica", "normal");
-      doc.setFontSize(9.5);
-      doc.setTextColor(203, 213, 225);
-      doc.text("DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 40, 23);
+      doc.setFontSize(7.6);
+      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 105, 24.5, { align: "center" });
+
+      doc.setDrawColor(249, 115, 22);
+      doc.setLineWidth(0.7);
+      doc.line(12, 27.5, 198, 27.5);
+
+      // Pie de página oficial (formato INAPROCET)
+      doc.setDrawColor(200, 210, 225);
+      doc.setLineWidth(0.35);
+      doc.line(12, 275, 198, 275);
+
+      if (foot1.dataUrl) {
+        const f1H = 10;
+        const f1W = foot1.h ? (foot1.w / foot1.h) * f1H : 22;
+        doc.addImage(foot1.dataUrl, "PNG", 12, 278, Math.min(f1W, 28), f1H);
+      }
+      if (foot2.dataUrl) {
+        const f2H = 10;
+        const f2W = foot2.h ? (foot2.w / foot2.h) * f2H : 22;
+        doc.addImage(foot2.dataUrl, "PNG", 198 - Math.min(f2W, 28), 278, Math.min(f2W, 28), f2H);
+      }
+
+      doc.setTextColor(75, 85, 99);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.6);
+      doc.text("Dirección: Sector Pueblo Nuevo, frente a la Plaza Monumental de Toros, San Cristóbal, Estado Táchira.", 105, 280.5, { align: "center" });
+      doc.text("Contacto: (58-276) 5165460- 3531907. Correo: inaprocetpotencia@gmail.com – contacto@proteccionciviltachira.com", 105, 284, { align: "center" });
+      doc.text("Web: http://www.proteccionciviltachira.com", 105, 287.5, { align: "center" });
     };
 
-    drawOfficialHeader();
+    drawOfficialHeaderAndFooter();
 
-    let y = 39;
+    let y = 36;
     doc.setTextColor(20, 25, 35);
     doc.setFont("helvetica", "bold");
     doc.setFontSize(13);
@@ -2552,10 +2595,10 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
         d.areaHa,
         logoImg
       );
-      if (y + 88 > 282) {
+      if (y + 88 > 270) {
         doc.addPage();
-        drawOfficialHeader();
-        y = 38;
+        drawOfficialHeaderAndFooter();
+        y = 36;
       }
       doc.addImage(imgData, "JPEG", 14, y, 145, 86);
       doc.setFont("helvetica", "normal");

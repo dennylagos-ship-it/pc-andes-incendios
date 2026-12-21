@@ -656,3 +656,340 @@ stateFilterEl.addEventListener("change", loadMonitorData);
 modeSelectEl.addEventListener("change", loadMonitorData);
 
 loadMonitorData();
+
+
+// ==========================================
+// MÓDULO DE RESPUESTA A EVENTOS (COMANDO)
+// ==========================================
+const STORAGE_KEY = "pc_andes_event_responses_v1";
+
+const DEFAULT_RESPONSE_EVENTS = [
+  {
+    id: "resp-1",
+    eventName: "Incendio Forestal Sector Chorro El Indio",
+    state: "Táchira",
+    activationTime: "2026-12-19T08:15",
+    arrivalTime: "2026-12-19T08:52",
+    fighters: 28,
+    units: "Unidad Forestal PC-01, Cisterna Bomberos 04, Vehículo Comando 4x4, Dron Táctico",
+    organisms: ["Protección Civil", "INPARQUES / Bomberos Forestales", "Cuerpo de Bomberos", "GNB Guardería Ambiental"],
+    dailyProgress: [
+      { date: "2026-12-19", hectares: 18.5, note: "Contención flanco norte y línea de defensa" },
+      { date: "2026-12-20", hectares: 26.0, note: "Control de perímetro sur y liquidación" },
+      { date: "2026-12-21", hectares: 11.2, note: "Guardia de cenizas y enfriamiento" },
+    ],
+  },
+  {
+    id: "resp-2",
+    eventName: "Quema de Vegetación Vertiente Sur — Ejido",
+    state: "Mérida",
+    activationTime: "2026-12-20T13:10",
+    arrivalTime: "2026-12-20T13:45",
+    fighters: 16,
+    units: "Unidad Ataque Rápido PC-Mérida, Camioneta Forestal INPARQUES",
+    organisms: ["Protección Civil", "INPARQUES / Bomberos Forestales", "Brigadas Voluntarias"],
+    dailyProgress: [
+      { date: "2026-12-20", hectares: 14.0, note: "Ataque directo y brecha cortafuego" },
+      { date: "2026-12-21", hectares: 9.5, note: "Extinción total de focos secundarios" },
+    ],
+  },
+];
+
+function loadResponseEvents() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return DEFAULT_RESPONSE_EVENTS;
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : DEFAULT_RESPONSE_EVENTS;
+  } catch {
+    return DEFAULT_RESPONSE_EVENTS;
+  }
+}
+
+function saveResponseEvents(events) {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+}
+
+function calcResponseMinutes(activationIso, arrivalIso) {
+  const start = new Date(activationIso).getTime();
+  const end = new Date(arrivalIso).getTime();
+  if (Number.isNaN(start) || Number.isNaN(end) || end < start) return null;
+  return Math.round((end - start) / 60000);
+}
+
+function formatDuration(mins) {
+  if (mins === null) return "--";
+  if (mins < 60) return `${mins} min`;
+  const h = Math.floor(mins / 60);
+  const m = mins % 60;
+  return `${h}h ${m}m`;
+}
+
+function formatDateTimeShort(iso) {
+  if (!iso) return "--";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso;
+  return new Intl.DateTimeFormat("es-VE", {
+    day: "2-digit",
+    month: "2-digit",
+    year: "numeric",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(d);
+}
+
+const dailyContainer = document.getElementById("dailyProgressContainer");
+const addDailyRowBtn = document.getElementById("addDailyRowBtn");
+const responseForm = document.getElementById("responseForm");
+const responseListEl = document.getElementById("responseList");
+const exportCsvBtn = document.getElementById("exportCsvBtn");
+
+function addDailyRow(dateVal = "", haVal = "", noteVal = "") {
+  const row = document.createElement("div");
+  row.className = "daily-row";
+
+  const dateInput = document.createElement("input");
+  dateInput.type = "date";
+  dateInput.required = true;
+  dateInput.value = dateVal || new Date().toISOString().slice(0, 10);
+
+  const haInput = document.createElement("input");
+  haInput.type = "number";
+  haInput.step = "0.1";
+  haInput.min = "0";
+  haInput.required = true;
+  haInput.placeholder = "ha";
+  haInput.value = haVal;
+
+  const noteInput = document.createElement("input");
+  noteInput.type = "text";
+  noteInput.placeholder = "Acción / sector";
+  noteInput.value = noteVal;
+
+  const removeBtn = document.createElement("button");
+  removeBtn.type = "button";
+  removeBtn.className = "btn-remove";
+  removeBtn.textContent = "✕";
+  removeBtn.addEventListener("click", () => {
+    if (dailyContainer.children.length > 1) {
+      row.remove();
+    }
+  });
+
+  row.append(dateInput, haInput, noteInput, removeBtn);
+  dailyContainer.appendChild(row);
+}
+
+function renderResponseModule() {
+  const events = loadResponseEvents();
+
+  let totalFighters = 0;
+  let totalHectares = 0;
+  const responseMins = [];
+
+  for (const ev of events) {
+    totalFighters += Number(ev.fighters) || 0;
+    for (const d of ev.dailyProgress || []) {
+      totalHectares += Number(d.hectares) || 0;
+    }
+    const mins = calcResponseMinutes(ev.activationTime, ev.arrivalTime);
+    if (mins !== null) responseMins.push(mins);
+  }
+
+  const avgMins =
+    responseMins.length > 0
+      ? Math.round(responseMins.reduce((a, b) => a + b, 0) / responseMins.length)
+      : null;
+
+  document.getElementById("respTotalEvents").textContent = String(events.length);
+  document.getElementById("respTotalFighters").textContent = String(totalFighters);
+  document.getElementById("respTotalHectares").textContent = `${totalHectares.toFixed(1)} ha`;
+  document.getElementById("respAvgTime").textContent = formatDuration(avgMins);
+
+  responseListEl.replaceChildren();
+
+  for (const ev of events) {
+    const card = document.createElement("article");
+    card.className = "event-card";
+
+    const evTotalHa = (ev.dailyProgress || []).reduce(
+      (sum, d) => sum + (Number(d.hectares) || 0),
+      0
+    );
+    const respDur = formatDuration(calcResponseMinutes(ev.activationTime, ev.arrivalTime));
+
+    const top = document.createElement("div");
+    top.className = "event-top";
+
+    const titleWrap = document.createElement("div");
+    const titleEl = document.createElement("div");
+    titleEl.className = "event-title";
+    titleEl.textContent = `${ev.eventName} (${ev.state})`;
+    const subEl = document.createElement("div");
+    subEl.className = "kpi-sub";
+    subEl.textContent = `Total combatido: ${evTotalHa.toFixed(1)} ha • Tiempo de respuesta: ${respDur}`;
+    titleWrap.append(titleEl, subEl);
+
+    const actionsWrap = document.createElement("div");
+    actionsWrap.style.display = "flex";
+    actionsWrap.style.gap = "0.35rem";
+
+    const addDayBtn = document.createElement("button");
+    addDayBtn.type = "button";
+    addDayBtn.className = "btn-small";
+    addDayBtn.textContent = "+ Día";
+    addDayBtn.addEventListener("click", () => {
+      const dateStr = prompt("Fecha del combate (AAAA-MM-DD):", new Date().toISOString().slice(0, 10));
+      if (!dateStr) return;
+      const haStr = prompt("Superficie combatida ese día (hectáreas):", "5.0");
+      const haNum = parseFloat(haStr);
+      if (Number.isNaN(haNum) || haNum < 0) return;
+      const noteStr = prompt("Observación / sector trabajado:", "Control y liquidación") || "";
+
+      const updated = loadResponseEvents().map((item) =>
+        item.id === ev.id
+          ? {
+              ...item,
+              dailyProgress: [...(item.dailyProgress || []), { date: dateStr, hectares: haNum, note: noteStr }],
+            }
+          : item
+      );
+      saveResponseEvents(updated);
+      renderResponseModule();
+    });
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-remove";
+    delBtn.textContent = "Eliminar";
+    delBtn.addEventListener("click", () => {
+      const updated = loadResponseEvents().filter((item) => item.id !== ev.id);
+      saveResponseEvents(updated);
+      renderResponseModule();
+    });
+
+    actionsWrap.append(addDayBtn, delBtn);
+    top.append(titleWrap, actionsWrap);
+
+    const meta = document.createElement("div");
+    meta.className = "event-meta";
+    const metaItems = [
+      `Activación: ${formatDateTimeShort(ev.activationTime)}`,
+      `Llegada: ${formatDateTimeShort(ev.arrivalTime)}`,
+      `Combatientes: ${ev.fighters}`,
+      `Unidades: ${ev.units}`,
+    ];
+    for (const m of metaItems) {
+      const span = document.createElement("span");
+      span.textContent = m;
+      meta.appendChild(span);
+    }
+
+    const orgsDiv = document.createElement("div");
+    orgsDiv.className = "org-tags";
+    for (const org of ev.organisms || []) {
+      const tag = document.createElement("span");
+      tag.className = "org-tag";
+      tag.textContent = org;
+      orgsDiv.appendChild(tag);
+    }
+
+    const table = document.createElement("table");
+    table.className = "daily-table";
+    const thead = document.createElement("thead");
+    thead.innerHTML = "<tr><th>Día / Fecha</th><th>Superficie Combatida</th><th>Observación</th></tr>";
+    const tbody = document.createElement("tbody");
+
+    (ev.dailyProgress || []).forEach((d, idx) => {
+      const tr = document.createElement("tr");
+      const tdDay = document.createElement("td");
+      tdDay.textContent = `Día ${idx + 1} (${d.date})`;
+      const tdHa = document.createElement("td");
+      tdHa.textContent = `${Number(d.hectares).toFixed(1)} ha`;
+      const tdNote = document.createElement("td");
+      tdNote.textContent = d.note || "-";
+      tr.append(tdDay, tdHa, tdNote);
+      tbody.appendChild(tr);
+    });
+
+    table.append(thead, tbody);
+    card.append(top, meta, orgsDiv, table);
+    responseListEl.appendChild(card);
+  }
+}
+
+addDailyRowBtn.addEventListener("click", () => addDailyRow());
+
+responseForm.addEventListener("submit", (e) => {
+  e.preventDefault();
+
+  const checkedOrgs = Array.from(
+    document.querySelectorAll("#respOrgsGroup input[type='checkbox']:checked")
+  ).map((el) => el.value);
+  const otherOrg = document.getElementById("respOtherOrg").value.trim();
+  if (otherOrg) checkedOrgs.push(otherOrg);
+
+  const dailyProgress = Array.from(dailyContainer.querySelectorAll(".daily-row")).map((row) => {
+    const inputs = row.querySelectorAll("input");
+    return {
+      date: inputs[0].value,
+      hectares: parseFloat(inputs[1].value) || 0,
+      note: inputs[2].value.trim(),
+    };
+  });
+
+  const newEvent = {
+    id: `resp-${Date.now()}`,
+    eventName: document.getElementById("respEventName").value.trim(),
+    state: document.getElementById("respState").value,
+    activationTime: document.getElementById("respActivationTime").value,
+    arrivalTime: document.getElementById("respArrivalTime").value,
+    fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
+    units: document.getElementById("respUnits").value.trim(),
+    organisms: checkedOrgs,
+    dailyProgress,
+  };
+
+  const current = loadResponseEvents();
+  saveResponseEvents([newEvent, ...current]);
+  responseForm.reset();
+  dailyContainer.replaceChildren();
+  addDailyRow();
+  renderResponseModule();
+});
+
+exportCsvBtn.addEventListener("click", () => {
+  const events = loadResponseEvents();
+  const rows = [
+    ["Evento", "Estado", "Hora Activacion", "Hora Llegada", "Combatientes", "Organismos", "Unidades", "Fecha Dia", "Superficie Combatida (ha)", "Observacion"],
+  ];
+  for (const ev of events) {
+    const orgs = (ev.organisms || []).join("; ");
+    for (const d of ev.dailyProgress || []) {
+      rows.push([
+        ev.eventName,
+        ev.state,
+        ev.activationTime,
+        ev.arrivalTime,
+        ev.fighters,
+        orgs,
+        ev.units,
+        d.date,
+        d.hectares,
+        d.note || "",
+      ]);
+    }
+  }
+  const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "respuesta-eventos-pc-andes.csv";
+  a.click();
+  URL.revokeObjectURL(url);
+});
+
+// Inicializar formulario con 1 fila diaria y renderizar bitácora
+addDailyRow();
+renderResponseModule();

@@ -702,3 +702,11 @@ body.kiosk-mode .workspace {
 body.kiosk-mode .side-panel {
   max-height: calc(100vh - 190px);
 }
+
+body.sidebar-collapsed .workspace {
+  grid-template-columns: 1fr;
+}
+
+body.sidebar-collapsed .side-panel {
+  display: none;
+}

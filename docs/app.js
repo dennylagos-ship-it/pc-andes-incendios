@@ -1853,3 +1853,15 @@ if (toggleAlertsBtn && alertListContainer) {
     toggleAlertsBtn.setAttribute("aria-expanded", String(!isHidden));
   });
 }
+
+// Botón para ocultar o mostrar toda la barra lateral y expandir el mapa
+const toggleSidebarBtn = document.getElementById("toggleSidebarBtn");
+if (toggleSidebarBtn) {
+  toggleSidebarBtn.addEventListener("click", () => {
+    const collapsed = document.body.classList.toggle("sidebar-collapsed");
+    toggleSidebarBtn.textContent = collapsed ? "Mostrar Panel" : "Ocultar Panel";
+    setTimeout(() => {
+      if (map) map.invalidateSize();
+    }, 150);
+  });
+}

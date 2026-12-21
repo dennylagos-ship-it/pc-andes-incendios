@@ -1008,8 +1008,12 @@ async function upsertEventInCloud(ev) {
   if (!firestoreDb) return;
   try {
     await firestoreDb.collection("event_responses").doc(ev.id).set(ev);
-  } catch {
-    // Fallback local ya guardado
+  } catch (err) {
+    console.error("Error guardando en Firestore:", err);
+    if (statusBanner) {
+      statusBanner.textContent = `No se pudo sincronizar con la nube (${err.code || err.message}). Verifica conexión o reglas de Firestore.`;
+      statusBanner.classList.remove("hidden");
+    }
   }
 }
 
@@ -1017,8 +1021,8 @@ async function deleteEventInCloud(eventId) {
   if (!firestoreDb) return;
   try {
     await firestoreDb.collection("event_responses").doc(eventId).delete();
-  } catch {
-    // Fallback local ya guardado
+  } catch (err) {
+    console.error("Error eliminando en Firestore:", err);
   }
 }
 
@@ -1259,7 +1263,10 @@ function renderResponseModule() {
     });
 
     table.append(thead, tbody);
-    card.append(top, meta, orgsDiv, table);
+    const tableWrap = document.createElement("div");
+    tableWrap.className = "daily-table-wrap";
+    tableWrap.appendChild(table);
+    card.append(top, meta, orgsDiv, tableWrap);
     responseListEl.appendChild(card);
   }
 }

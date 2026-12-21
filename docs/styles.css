@@ -19,6 +19,10 @@
   padding: 0;
 }
 
+.hidden {
+  display: none !important;
+}
+
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   background: var(--bg);
@@ -547,6 +551,11 @@ body {
   font-size: 0.82rem;
 }
 
+.field input[type="checkbox"] {
+  width: auto;
+  flex-shrink: 0;
+}
+
 .checkbox-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -615,6 +624,7 @@ body {
 
 .event-top {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: flex-start;
   gap: 0.5rem;
@@ -648,6 +658,11 @@ body {
   font-size: 0.72rem;
 }
 
+.daily-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
 .daily-table {
   width: 100%;
   border-collapse: collapse;
@@ -668,6 +683,12 @@ body {
 
 @media (max-width: 1060px) {
   .response-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .form-row {
     grid-template-columns: 1fr;
   }
 }

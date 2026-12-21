@@ -1056,6 +1056,22 @@ function calcResponseMinutes(activationIso, arrivalIso) {
   return Math.round((end - start) / 60000);
 }
 
+function calcEventWorkHours(ev) {
+  const start = new Date(ev.activationTime).getTime();
+  if (Number.isNaN(start)) return 1;
+  const end = ev.closingTime ? new Date(ev.closingTime).getTime() : Date.now();
+  if (Number.isNaN(end) || end <= start) return 1;
+  const rawHours = (end - start) / 3600000;
+  const maxCapHours = Math.max(1, (ev.dailyProgress?.length || 1) * 12);
+  return Math.max(0.5, Math.min(rawHours, maxCapHours));
+}
+
+function calcManHours(ev) {
+  const fighters = Number(ev.fighters) || 0;
+  const hours = calcEventWorkHours(ev);
+  return Math.round(fighters * hours * 10) / 10;
+}
+
 function formatDuration(mins) {
   if (mins === null) return "--";
   if (mins < 60) return `${mins} min`;
@@ -1123,10 +1139,12 @@ function renderResponseModule() {
 
   let totalFighters = 0;
   let totalHectares = 0;
+  let totalManHours = 0;
   const responseMins = [];
 
   for (const ev of events) {
     totalFighters += Number(ev.fighters) || 0;
+    totalManHours += calcManHours(ev);
     for (const d of ev.dailyProgress || []) {
       totalHectares += Number(d.hectares) || 0;
     }
@@ -1143,6 +1161,8 @@ function renderResponseModule() {
   document.getElementById("respTotalFighters").textContent = String(totalFighters);
   document.getElementById("respTotalHectares").textContent = `${totalHectares.toFixed(1)} ha`;
   document.getElementById("respAvgTime").textContent = formatDuration(avgMins);
+  const manHoursEl = document.getElementById("respTotalManHours");
+  if (manHoursEl) manHoursEl.textContent = `${totalManHours.toFixed(1)} h-h`;
 
   responseListEl.replaceChildren();
 
@@ -1222,12 +1242,14 @@ function renderResponseModule() {
     actionsWrap.append(addDayBtn, editBtn, delBtn);
     top.append(titleWrap, actionsWrap);
 
+    const evManHours = calcManHours(ev);
+    const evWorkHours = calcEventWorkHours(ev).toFixed(1);
     const meta = document.createElement("div");
     meta.className = "event-meta";
     const metaItems = [
       `Activación: ${formatDateTimeShort(ev.activationTime)}`,
       `Llegada: ${formatDateTimeShort(ev.arrivalTime)}`,
-      `Combatientes: ${ev.fighters}`,
+      `Combatientes: ${ev.fighters} (${evWorkHours}h → ${evManHours.toFixed(1)} h-h)`,
       `Unidades: ${ev.units}`,
     ];
     for (const m of metaItems) {
@@ -1299,6 +1321,8 @@ function startEditResponse(ev) {
   document.getElementById("respEventName").value = ev.eventName || "";
   document.getElementById("respActivationTime").value = ev.activationTime || "";
   document.getElementById("respArrivalTime").value = ev.arrivalTime || "";
+  const closeInput = document.getElementById("respClosingTime");
+  if (closeInput) closeInput.value = ev.closingTime || "";
   document.getElementById("respFighters").value = ev.fighters || 1;
   document.getElementById("respUnits").value = ev.units || "";
 
@@ -1336,6 +1360,8 @@ responseForm.addEventListener("submit", (e) => {
   const todayDate = document.getElementById("respTodayDate").value || new Date().toISOString().slice(0, 10);
   const selectedState = document.getElementById("respState").value;
 
+  const closingTime = document.getElementById("respClosingTime")?.value || "";
+
   const current = loadResponseEvents();
   if (editingEventId) {
     const existing = current.find((item) => item.id === editingEventId);
@@ -1353,6 +1379,7 @@ responseForm.addEventListener("submit", (e) => {
       parish: document.getElementById("respParish").value.trim(),
       activationTime: document.getElementById("respActivationTime").value,
       arrivalTime: document.getElementById("respArrivalTime").value,
+      ...(closingTime ? { closingTime } : {}),
       fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
       units: document.getElementById("respUnits").value.trim(),
       organisms: checkedOrgs,
@@ -1373,6 +1400,7 @@ responseForm.addEventListener("submit", (e) => {
       parish: document.getElementById("respParish").value.trim(),
       activationTime: document.getElementById("respActivationTime").value,
       arrivalTime: document.getElementById("respArrivalTime").value,
+      ...(closingTime ? { closingTime } : {}),
       fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
       units: document.getElementById("respUnits").value.trim(),
       organisms: checkedOrgs,
@@ -1395,10 +1423,11 @@ responseForm.addEventListener("submit", (e) => {
 exportCsvBtn.addEventListener("click", () => {
   const events = loadResponseEvents();
   const rows = [
-    ["Evento", "Estado", "Municipio", "Parroquia", "Hora Activacion", "Hora Llegada", "Combatientes", "Organismos", "Unidades", "Fecha Dia", "Superficie Combatida (ha)", "Observacion"],
+    ["Evento", "Estado", "Municipio", "Parroquia", "Hora Activacion", "Hora Llegada", "Hora Culminacion", "Combatientes", "Horas-Hombre", "Organismos", "Unidades", "Fecha Dia", "Superficie Combatida (ha)", "Observacion"],
   ];
   for (const ev of events) {
     const orgs = (ev.organisms || []).join("; ");
+    const manHours = calcManHours(ev).toFixed(1);
     for (const d of ev.dailyProgress || []) {
       rows.push([
         ev.eventName,
@@ -1407,7 +1436,9 @@ exportCsvBtn.addEventListener("click", () => {
         ev.parish || "",
         ev.activationTime,
         ev.arrivalTime,
+        ev.closingTime || "",
         ev.fighters,
+        manHours,
         orgs,
         ev.units,
         d.date,
@@ -1499,10 +1530,11 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     );
     const latest = matching[0];
     const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+    const totalManHours = matching.reduce((s, ev) => s + calcManHours(ev), 0);
 
     const lines = [
       `Ubicación: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
-      `Combatientes en sitio: ${totalFighters}`,
+      `Combatientes en sitio: ${totalFighters} | Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
       `Unidades: ${latest.units}`,
@@ -1873,12 +1905,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     );
     const latest = matchingEvents[0];
     const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+    const totalManHours = matchingEvents.reduce((s, ev) => s + calcManHours(ev), 0);
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
       `Evento: ${latest.eventName}`,
       `Jurisdicción: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})`,
-      `Combatientes desplegados: ${totalFighters} efectivos`,
+      `Combatientes desplegados: ${totalFighters} efectivos  |  Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
       `Superficie combatida acumulada: ${totalCombatHa.toFixed(1)} ha`,
@@ -2566,6 +2599,7 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
         (s, ev) => s + (ev.dailyProgress || []).reduce((ds, d) => ds + (Number(d.hectares) || 0), 0),
         0
       );
+      const totalManHours = matchingEvents.reduce((s, ev) => s + calcManHours(ev), 0);
       doc.setFont("helvetica", "bold");
       doc.setFontSize(10);
       doc.setTextColor(15, 23, 42);
@@ -2575,7 +2609,9 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
       doc.setFontSize(9);
       doc.text(`• Evento: ${latest.eventName} (${latest.state}${latest.municipality ? `, Mun. ${latest.municipality}` : ""}${latest.parish ? `, Parr. ${latest.parish}` : ""})`, 14, y);
       y += 4.5;
-      doc.text(`• Combatientes: ${latest.fighters} | Unidades: ${latest.units} | Superficie combatida: ${totalCombatHa.toFixed(1)} ha`, 14, y);
+      doc.text(`• Combatientes: ${latest.fighters} | Horas-hombre: ${totalManHours.toFixed(1)} h-h | Superficie combatida: ${totalCombatHa.toFixed(1)} ha`, 14, y);
+      y += 4.5;
+      doc.text(`• Unidades: ${latest.units}`, 14, y);
       y += 8;
     }
 

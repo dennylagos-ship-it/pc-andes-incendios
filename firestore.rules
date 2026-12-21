@@ -21,6 +21,7 @@ service cloud.firestore {
     //   - parish: string (required, 1..100 chars)
     //   - activationTime: string (required, 10..40 chars, ISO date/datetime)
     //   - arrivalTime: string (required, 10..40 chars, ISO date/datetime)
+    //   - closingTime: string (optional, empty string or 10..40 chars, ISO date/datetime)
     //   - fighters: int (required, 1..5000) - combatant count
     //   - units: string (required, 1..400 chars) - deployed units description
     //   - hotspotId: string (optional, 1..100 chars) - linked hotspot identifier
@@ -173,6 +174,7 @@ service cloud.firestore {
         'parish',
         'activationTime',
         'arrivalTime',
+        'closingTime',
         'fighters',
         'units',
         'hotspotId',
@@ -193,6 +195,7 @@ service cloud.firestore {
         validStringLength('parish', 1, 100) &&
         isValidIsoDateOrDateTime(data.activationTime) &&
         isValidIsoDateOrDateTime(data.arrivalTime) &&
+        (!('closingTime' in data) || data.closingTime == "" || isValidIsoDateOrDateTime(data.closingTime)) &&
         data.fighters is int &&
         data.fighters >= 1 &&
         data.fighters <= 5000 &&

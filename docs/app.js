@@ -160,6 +160,75 @@ function renderKPIs(data) {
   document.getElementById("kpiUpdated").textContent = `${modeLabel} • ${formatted}`;
 }
 
+function buildWindPlumePolygon(lat, lon, windToDeg, windSpeedKmh, areaHa) {
+  // Polígono asimétrico en forma de frente de fuego alargado en la dirección del viento
+  const baseScaleKm = Math.max(0.45, Math.sqrt(areaHa / 100) * 0.85);
+  const forwardKm = baseScaleKm * (1.2 + Math.min(windSpeedKmh, 45) / 22);
+  const flankKm = baseScaleKm * 0.65;
+  const backKm = baseScaleKm * 0.38;
+
+  const points = [
+    destinationPoint(lat, lon, (windToDeg + 180) % 360, backKm),
+    destinationPoint(lat, lon, (windToDeg + 245) % 360, flankKm * 0.85),
+    destinationPoint(lat, lon, (windToDeg + 305) % 360, flankKm * 1.15),
+    destinationPoint(lat, lon, (windToDeg + 340) % 360, forwardKm * 0.92),
+    destinationPoint(lat, lon, windToDeg, forwardKm),
+    destinationPoint(lat, lon, (windToDeg + 20) % 360, forwardKm * 0.92),
+    destinationPoint(lat, lon, (windToDeg + 55) % 360, flankKm * 1.15),
+    destinationPoint(lat, lon, (windToDeg + 115) % 360, flankKm * 0.85),
+  ];
+  return points;
+}
+
+function convexHull(points) {
+  if (points.length < 3) return points;
+  const sorted = [...points].sort((a, b) => (a[1] === b[1] ? a[0] - b[0] : a[1] - b[1]));
+  const cross = (o, a, b) => (a[1] - o[1]) * (b[0] - o[0]) - (a[0] - o[0]) * (b[1] - o[1]);
+  const lower = [];
+  for (const p of sorted) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return lower.concat(upper);
+}
+
+function clusterHotspots(hotspots, maxDistKm = 4.5) {
+  const visited = new Set();
+  const clusters = [];
+  for (let i = 0; i < hotspots.length; i++) {
+    if (visited.has(i)) continue;
+    const queue = [i];
+    visited.add(i);
+    const group = [];
+    while (queue.length > 0) {
+      const curr = queue.shift();
+      group.push(hotspots[curr]);
+      for (let j = 0; j < hotspots.length; j++) {
+        if (visited.has(j)) continue;
+        const d = haversineKm(hotspots[curr].lat, hotspots[curr].lon, hotspots[j].lat, hotspots[j].lon);
+        if (d <= maxDistKm) {
+          visited.add(j);
+          queue.push(j);
+        }
+      }
+    }
+    clusters.push(group);
+  }
+  return clusters;
+}
+
 function renderMapLayers(data) {
   if (!HAS_LEAFLET || !map) return;
   hotspotsLayer.clearLayers();
@@ -168,59 +237,89 @@ function renderMapLayers(data) {
   stationsLayer.clearLayers();
 
   for (const area of data.protected_areas) {
-    L.circle([area.lat, area.lon], {
-      radius: area.radius_km * 1000,
-      color: "#10b981",
-      weight: 1,
-      dashArray: "4, 6",
-      opacity: 0.45,
-      fillColor: "#10b981",
-      fillOpacity: 0.04,
-    })
-      .bindTooltip(`${area.name} (${area.state})`)
-      .addTo(protectedLayer);
+    if (area.polygon) {
+      L.polygon(area.polygon, {
+        color: "#10b981",
+        weight: 1.5,
+        dashArray: "5, 5",
+        opacity: 0.65,
+        fillColor: "#10b981",
+        fillOpacity: 0.06,
+      })
+        .bindTooltip(`${area.name} (${area.state})`)
+        .addTo(protectedLayer);
+    }
   }
 
   for (const st of data.stations) {
-    L.circleMarker([st.lat, st.lon], {
-      radius: 5,
-      color: "#e2e8f0",
-      weight: 1.5,
-      fillColor: "#0ea5e9",
-      fillOpacity: 0.95,
-    })
+    const stIcon = L.divIcon({
+      className: "station-pin",
+      html: `<div style="width:10px;height:10px;background:#0ea5e9;border:1.5px solid #e2e8f0;transform:rotate(45deg);"></div>`,
+      iconSize: [10, 10],
+      iconAnchor: [5, 5],
+    });
+    L.marker([st.lat, st.lon], { icon: stIcon })
       .bindTooltip(
         `${st.name}: ${st.weather.temperature_c} °C | ${st.weather.humidity_pct}% HR | Viento ${st.weather.wind_speed_kmh} km/h`
       )
       .addTo(stationsLayer);
   }
 
+  // Dibujar polígonos irregulares de perímetro por clúster cuando hay múltiples focos cercanos
+  const clusters = clusterHotspots(data.hotspots, 4.5);
+  for (const group of clusters) {
+    if (group.length >= 3) {
+      const expandedPts = [];
+      for (const pt of group) {
+        expandedPts.push(...buildWindPlumePolygon(pt.lat, pt.lon, pt.weather.wind_to_deg, pt.weather.wind_speed_kmh, pt.area_ha));
+      }
+      const hull = convexHull(expandedPts);
+      const maxRisk = group.some((g) => g.risk.level === "Extremo" || g.risk.level === "Alto")
+        ? "Alto"
+        : "Moderado";
+      const totalClusterHa = group.reduce((s, g) => s + g.area_ha, 0).toFixed(1);
+      L.polygon(hull, {
+        color: riskColor(maxRisk),
+        weight: 1.5,
+        opacity: 0.85,
+        fillColor: riskColor(maxRisk),
+        fillOpacity: 0.22,
+      })
+        .bindTooltip(`Complejo de ${group.length} focos • ~${totalClusterHa} ha`)
+        .addTo(hotspotsLayer);
+    }
+  }
+
   data.hotspots.forEach((h, idx) => {
     const color = riskColor(h.risk.level);
-    const markerRadius = Math.max(5, Math.min(11, 5 + (h.frp || 10) / 15));
 
-    // Halo térmico suave sin borde duro
-    L.circleMarker([h.lat, h.lon], {
-      radius: markerRadius + 6,
-      stroke: false,
+    // Polígono de frente de fuego asimétrico orientado según la dirección del viento
+    const plume = buildWindPlumePolygon(
+      h.lat,
+      h.lon,
+      h.weather.wind_to_deg,
+      h.weather.wind_speed_kmh,
+      h.area_ha
+    );
+    const poly = L.polygon(plume, {
+      color,
+      weight: 1.2,
+      opacity: 0.75,
       fillColor: color,
-      fillOpacity: 0.22,
-      interactive: false,
+      fillOpacity: 0.35,
     }).addTo(hotspotsLayer);
+    poly.bindPopup(buildHotspotPopup(h));
 
-    // Núcleo del foco de calor
-    const core = L.circleMarker([h.lat, h.lon], {
-      radius: markerRadius,
-      color: "#ffffff",
-      weight: 1,
-      opacity: 0.85,
-      fillColor: color,
-      fillOpacity: 0.9,
-    }).addTo(hotspotsLayer);
+    // Marcador romboidal exacto del píxel satelital (sin círculos)
+    const fireIcon = L.divIcon({
+      className: "fire-diamond-icon",
+      html: `<div style="width:9px;height:9px;background:${color};border:1px solid #fff;transform:rotate(45deg);box-shadow:0 0 6px ${color};"></div>`,
+      iconSize: [9, 9],
+      iconAnchor: [4, 4],
+    });
+    const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
+    marker.bindPopup(buildHotspotPopup(h));
 
-    core.bindPopup(buildHotspotPopup(h));
-
-    // Mostrar vector de viento solo en focos de riesgo Alto/Extremo o los primeros 15 para evitar saturación
     if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
       drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
     }
@@ -369,11 +468,73 @@ const REFERENCE_STATIONS = [
 ];
 
 const PROTECTED_AREAS = [
-  { name: "P.N. Sierra Nevada", state: "Mérida / Barinas", lat: 8.55, lon: -71.03, radius_km: 22 },
-  { name: "P.N. Sierra de La Culata", state: "Mérida / Trujillo", lat: 8.83, lon: -71.13, radius_km: 20 },
-  { name: "P.N. Chorro El Indio", state: "Táchira", lat: 7.75, lon: -72.12, radius_km: 12 },
-  { name: "P.N. El Tamá", state: "Táchira", lat: 7.45, lon: -72.35, radius_km: 18 },
-  { name: "P.N. Guaramacal", state: "Trujillo / Portuguesa", lat: 9.22, lon: -70.18, radius_km: 14 },
+  {
+    name: "P.N. Sierra Nevada",
+    state: "Mérida / Barinas",
+    lat: 8.55,
+    lon: -71.03,
+    polygon: [
+      [8.66, -71.16],
+      [8.71, -70.96],
+      [8.61, -70.82],
+      [8.43, -70.86],
+      [8.39, -71.07],
+      [8.50, -71.19],
+    ],
+  },
+  {
+    name: "P.N. Sierra de La Culata",
+    state: "Mérida / Trujillo",
+    lat: 8.83,
+    lon: -71.13,
+    polygon: [
+      [8.97, -71.23],
+      [9.01, -71.01],
+      [8.88, -70.91],
+      [8.70, -71.00],
+      [8.72, -71.24],
+      [8.86, -71.31],
+    ],
+  },
+  {
+    name: "P.N. Chorro El Indio",
+    state: "Táchira",
+    lat: 7.75,
+    lon: -72.12,
+    polygon: [
+      [7.83, -72.19],
+      [7.84, -72.07],
+      [7.73, -72.03],
+      [7.66, -72.11],
+      [7.71, -72.21],
+    ],
+  },
+  {
+    name: "P.N. El Tamá",
+    state: "Táchira",
+    lat: 7.45,
+    lon: -72.35,
+    polygon: [
+      [7.59, -72.42],
+      [7.56, -72.23],
+      [7.39, -72.20],
+      [7.31, -72.36],
+      [7.42, -72.49],
+    ],
+  },
+  {
+    name: "P.N. Guaramacal",
+    state: "Trujillo / Portuguesa",
+    lat: 9.22,
+    lon: -70.18,
+    polygon: [
+      [9.31, -70.25],
+      [9.30, -70.09],
+      [9.16, -70.07],
+      [9.12, -70.20],
+      [9.21, -70.29],
+    ],
+  },
 ];
 
 const SIMULATED_HOTSPOTS = [

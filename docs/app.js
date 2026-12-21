@@ -1,43 +1,52 @@
 const ANDES_CENTER = [8.59, -71.15];
+const HAS_LEAFLET = typeof L !== "undefined";
 
-const map = L.map("map", {
-  center: ANDES_CENTER,
-  zoom: 8,
-});
+let map = null;
+let hotspotsLayer = null;
+let windVectorsLayer = null;
+let protectedLayer = null;
+let stationsLayer = null;
 
-const topoLayer = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
-  maxZoom: 17,
-  attribution: "© OpenTopoMap / OpenStreetMap",
-});
+if (HAS_LEAFLET) {
+  map = L.map("map", {
+    center: ANDES_CENTER,
+    zoom: 8,
+  });
 
-const satelliteLayer = L.tileLayer(
-  "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-  {
-    maxZoom: 18,
-    attribution: "© Esri World Imagery",
-  }
-);
+  const topoLayer = L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
+    maxZoom: 17,
+    attribution: "© OpenTopoMap / OpenStreetMap",
+  });
 
-const osmLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-  maxZoom: 19,
-  attribution: "© OpenStreetMap",
-});
+  const satelliteLayer = L.tileLayer(
+    "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+    {
+      maxZoom: 18,
+      attribution: "© Esri World Imagery",
+    }
+  );
 
-topoLayer.addTo(map);
-L.control.layers(
-  {
-    "Topográfico (Relieve Andino)": topoLayer,
-    "Satelital (Esri)": satelliteLayer,
-    "Mapa Base (OSM)": osmLayer,
-  },
-  {},
-  { position: "topright" }
-).addTo(map);
+  const osmLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+    maxZoom: 19,
+    attribution: "© OpenStreetMap",
+  });
 
-const hotspotsLayer = L.layerGroup().addTo(map);
-const windVectorsLayer = L.layerGroup().addTo(map);
-const protectedLayer = L.layerGroup().addTo(map);
-const stationsLayer = L.layerGroup().addTo(map);
+  topoLayer.addTo(map);
+  L.control.layers(
+    {
+      "Topográfico (Relieve Andino)": topoLayer,
+      "Satelital (Esri)": satelliteLayer,
+      "Mapa Base (OSM)": osmLayer,
+    },
+    {},
+    { position: "topright" }
+  ).addTo(map);
+
+  hotspotsLayer = L.layerGroup().addTo(map);
+  windVectorsLayer = L.layerGroup().addTo(map);
+  protectedLayer = L.layerGroup().addTo(map);
+  stationsLayer = L.layerGroup().addTo(map);
+}
 
 const stateFilterEl = document.getElementById("stateFilter");
 const modeSelectEl = document.getElementById("modeSelect");
@@ -146,6 +155,7 @@ function renderKPIs(data) {
 }
 
 function renderMapLayers(data) {
+  if (!HAS_LEAFLET || !map) return;
   hotspotsLayer.clearLayers();
   windVectorsLayer.clearLayers();
   protectedLayer.clearLayers();
@@ -649,13 +659,17 @@ async function loadMonitorData() {
 
   try {
     let data;
-    try {
-      const resp = await fetch(`./api/monitor?${params.toString()}`);
-      if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-      data = await resp.json();
-    } catch {
-      // Modo estático (ej. GitHub Pages)
+    const isGitHubPages = window.location.hostname.endsWith("github.io");
+    if (isGitHubPages) {
       data = await buildStaticMonitorData(modeSelectEl.value, key, stateFilterEl.value);
+    } else {
+      try {
+        const resp = await fetch(`./api/monitor?${params.toString()}`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        data = await resp.json();
+      } catch {
+        data = await buildStaticMonitorData(modeSelectEl.value, key, stateFilterEl.value);
+      }
     }
 
     if (data.warning) {
@@ -737,7 +751,11 @@ function loadResponseEvents() {
 }
 
 function saveResponseEvents(events) {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(events));
+  } catch {
+    // Ignorar si el navegador bloquea localStorage
+  }
 }
 
 function calcResponseMinutes(activationIso, arrivalIso) {

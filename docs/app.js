@@ -1539,6 +1539,15 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoints, matching, true)
   );
 
+  const pdfBtn = document.createElement("button");
+  pdfBtn.type = "button";
+  pdfBtn.className = "btn-small";
+  pdfBtn.style.color = "#fcd34d";
+  pdfBtn.textContent = "Informe PDF (5 días)";
+  pdfBtn.addEventListener("click", () =>
+    exportIncidentHistoryPdf(hotspot, matching, pdfBtn)
+  );
+
   const registerBtn = document.createElement("button");
   registerBtn.type = "button";
   registerBtn.className = "btn-small";
@@ -1559,7 +1568,7 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
   });
 
-  actionsRow.append(downloadBtn, whatsappBtn, registerBtn);
+  actionsRow.append(downloadBtn, whatsappBtn, pdfBtn, registerBtn);
   respBlock.appendChild(actionsRow);
 
   overlayBodyEl.appendChild(respBlock);
@@ -2217,3 +2226,353 @@ exportHistoryCsvBtn?.addEventListener("click", () => {
   a.click();
   URL.revokeObjectURL(url);
 });
+
+// ==========================================
+// INFORME PDF HISTÓRICO (GOBERNACIÓN / PC TÁCHIRA)
+// ==========================================
+async function loadLocalLogoDataUrl() {
+  try {
+    const img = await new Promise((resolve, reject) => {
+      const i = new Image();
+      i.onload = () => resolve(i);
+      i.onerror = reject;
+      i.src = "./assets/pc-tachira-logo.jpg";
+    });
+    const c = document.createElement("canvas");
+    c.width = img.naturalWidth || 200;
+    c.height = img.naturalHeight || 200;
+    c.getContext("2d").drawImage(img, 0, 0);
+    return { dataUrl: c.toDataURL("image/jpeg", 0.92), img };
+  } catch {
+    return { dataUrl: null, img: null };
+  }
+}
+
+async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, dateLabel, areaHa, logoImg) {
+  const canvas = document.createElement("canvas");
+  canvas.width = 640;
+  canvas.height = 380;
+  const ctx = canvas.getContext("2d");
+
+  ctx.fillStyle = "#131c29";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Construir contorno de los puntos de ese día
+  let contour;
+  if (dayPoints.length >= 2) {
+    const padded = [];
+    for (const pt of dayPoints) {
+      for (const deg of [0, 60, 120, 180, 240, 300]) {
+        padded.push(destinationPoint(pt.lat, pt.lon, deg, 0.45));
+      }
+    }
+    contour = convexHull(padded);
+  } else {
+    const pt = dayPoints[0];
+    contour = [
+      destinationPoint(pt.lat, pt.lon, 315, 0.35),
+      destinationPoint(pt.lat, pt.lon, 45, 0.35),
+      destinationPoint(pt.lat, pt.lon, 135, 0.35),
+      destinationPoint(pt.lat, pt.lon, 225, 0.35),
+    ];
+  }
+
+  const lats = contour.map((p) => p[0]);
+  const lons = contour.map((p) => p[1]);
+  const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lons) - Math.min(...lons), 0.01);
+  let zoom = 13;
+  if (span > 0.16) zoom = 10;
+  else if (span > 0.08) zoom = 11;
+  else if (span > 0.04) zoom = 12;
+
+  const worldSize = 256 * Math.pow(2, zoom);
+  const latLonToWorldPx = (lat, lon) => {
+    const sinLat = Math.sin((lat * Math.PI) / 180);
+    return [
+      ((lon + 180) / 360) * worldSize,
+      (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * worldSize,
+    ];
+  };
+
+  const [cWx, cWy] = latLonToWorldPx(centerLat, centerLon);
+  const originWx = cWx - canvas.width / 2;
+  const originWy = cWy - canvas.height / 2;
+
+  const loadTile = (url) =>
+    new Promise((resolve) => {
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = url;
+    });
+
+  const tilePromises = [];
+  for (let tx = Math.floor(originWx / 256); tx <= Math.floor((originWx + canvas.width) / 256); tx++) {
+    for (let ty = Math.floor(originWy / 256); ty <= Math.floor((originWy + canvas.height) / 256); ty++) {
+      const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
+      tilePromises.push(
+        loadTile(url).then((img) => ({ img, dx: tx * 256 - originWx, dy: ty * 256 - originWy }))
+      );
+    }
+  }
+  const tiles = await Promise.all(tilePromises);
+  for (const t of tiles) {
+    if (t.img) ctx.drawImage(t.img, t.dx, t.dy, 256, 256);
+  }
+
+  ctx.fillStyle = "rgba(11, 17, 26, 0.2)";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+  // Dibujar contorno del día
+  ctx.beginPath();
+  contour.forEach((p, idx) => {
+    const [wx, wy] = latLonToWorldPx(p[0], p[1]);
+    const px = wx - originWx;
+    const py = wy - originWy;
+    if (idx === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  });
+  ctx.closePath();
+  ctx.fillStyle = "rgba(239, 68, 68, 0.24)";
+  ctx.fill();
+  ctx.strokeStyle = "#ef4444";
+  ctx.lineWidth = 3;
+  ctx.stroke();
+
+  // Puntos FIRMS del día
+  for (const pt of dayPoints) {
+    const [wx, wy] = latLonToWorldPx(pt.lat, pt.lon);
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(wx - originWx, wy - originWy, 3.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Marca de agua sutil
+  if (logoImg) {
+    ctx.save();
+    ctx.globalAlpha = 0.14;
+    ctx.beginPath();
+    ctx.arc(canvas.width - 52, canvas.height - 52, 34, 0, Math.PI * 2);
+    ctx.closePath();
+    ctx.clip();
+    ctx.drawImage(logoImg, canvas.width - 86, canvas.height - 86, 68, 68);
+    ctx.restore();
+  }
+
+  // Barra de fecha y área
+  ctx.fillStyle = "rgba(11, 17, 26, 0.82)";
+  ctx.fillRect(0, 0, canvas.width, 34);
+  ctx.fillStyle = "#ffffff";
+  ctx.font = "bold 14px system-ui, sans-serif";
+  ctx.fillText(`Imagen Satelital: ${dateLabel}  •  ${dayPoints.length} focos  •  ~${areaHa} ha`, 12, 22);
+
+  return canvas.toDataURL("image/jpeg", 0.9);
+}
+
+async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert("La librería PDF aún está cargando. Intenta de nuevo en unos segundos.");
+    return;
+  }
+
+  const origText = triggerBtn ? triggerBtn.textContent : "";
+  if (triggerBtn) {
+    triggerBtn.disabled = true;
+    triggerBtn.textContent = "Generando PDF...";
+  }
+
+  try {
+    const mapKey = firmsKeyEl.value.trim();
+    let nearbyPoints = [];
+    if (mapKey) {
+      try {
+        const allItems = await fetchFirmsClient(mapKey, 5, 0);
+        nearbyPoints = allItems.filter(
+          (pt) => haversineKm(hotspot.lat, hotspot.lon, pt.lat, pt.lon) <= 8.0
+        );
+      } catch {
+        nearbyPoints = [];
+      }
+    }
+    if (nearbyPoints.length === 0) {
+      nearbyPoints = [{ ...hotspot, acq_date: hotspot.acq_date || new Date().toISOString().slice(0, 10) }];
+    }
+
+    const byDate = new Map();
+    for (const pt of nearbyPoints) {
+      const dt = pt.acq_date || "Sin fecha";
+      if (!byDate.has(dt)) byDate.set(dt, []);
+      byDate.get(dt).push(pt);
+    }
+
+    const dayEntries = Array.from(byDate.entries())
+      .sort((a, b) => a[0].localeCompare(b[0]))
+      .map(([date, pts]) => ({
+        date,
+        pts,
+        count: pts.length,
+        areaHa: Number((pts.length * VIIRS_PIXEL_HECTARES).toFixed(1)),
+      }));
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const { dataUrl: logoDataUrl, img: logoImg } = await loadLocalLogoDataUrl();
+
+    const drawOfficialHeader = () => {
+      doc.setFillColor(19, 28, 41);
+      doc.rect(0, 0, 210, 30, "F");
+      doc.setFillColor(249, 115, 22);
+      doc.rect(0, 30, 210, 1.5, "F");
+      if (logoDataUrl) {
+        doc.addImage(logoDataUrl, "JPEG", 12, 4, 22, 22);
+      }
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(11);
+      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 40, 10);
+      doc.setFontSize(10.5);
+      doc.text("PROTECCIÓN CIVIL TÁCHIRA", 40, 16.5);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9.5);
+      doc.setTextColor(203, 213, 225);
+      doc.text("DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 40, 23);
+    };
+
+    drawOfficialHeader();
+
+    let y = 39;
+    doc.setTextColor(20, 25, 35);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(13);
+    doc.text("INFORME HISTÓRICO DE COMPORTAMIENTO DE INCENDIO", 14, y);
+    y += 6;
+
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9.5);
+    doc.setTextColor(70, 80, 95);
+    const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
+    doc.text(`Zona: ${hotspot.zone} (${hotspot.state})  |  Coordenadas: ${hotspot.lat.toFixed(4)}°, ${hotspot.lon.toFixed(4)}°`, 14, y);
+    y += 5;
+    doc.text(`Fecha de emisión del informe: ${issuedAt}  |  Ventana analizada: últimos 5 días (NASA FIRMS VIIRS)`, 14, y);
+    y += 8;
+
+    // Análisis de comportamiento en cuanto a área afectada
+    const peakDay = dayEntries.reduce((max, d) => (d.areaHa > max.areaHa ? d : max), dayEntries[0]);
+    const firstDay = dayEntries[0];
+    const lastDay = dayEntries[dayEntries.length - 1];
+    let trendText = "Actividad puntual en un solo día de detección.";
+    if (dayEntries.length >= 2) {
+      const diff = Number((lastDay.areaHa - firstDay.areaHa).toFixed(1));
+      if (diff > 5) trendText = `Tendencia en EXPANSIÓN (+${diff} ha respecto al inicio del período).`;
+      else if (diff < -5) trendText = `Tendencia en REDUCCIÓN (${diff} ha respecto al inicio del período).`;
+      else trendText = `Tendencia ESTABILIZADA (variación de ${diff >= 0 ? "+" : ""}${diff} ha en el período).`;
+    }
+
+    doc.setFillColor(243, 246, 250);
+    doc.rect(14, y, 182, 24, "F");
+    doc.setDrawColor(200, 210, 225);
+    doc.rect(14, y, 182, 24, "S");
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("RESUMEN DEL COMPORTAMIENTO DEL ÁREA AFECTADA", 18, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(9);
+    doc.text(`• Días con actividad detectada: ${dayEntries.length} día(s) | Pico máximo: ${peakDay.areaHa} ha (${peakDay.date})`, 18, y + 12);
+    doc.text(`• Última jornada (${lastDay.date}): ~${lastDay.areaHa} ha (${lastDay.count} focos) | ${trendText}`, 18, y + 18);
+    y += 30;
+
+    // Tabla de evolución diaria
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.text("EVOLUCIÓN DIARIA DE SUPERFICIE DETECTADA", 14, y);
+    y += 4;
+
+    doc.setFillColor(30, 41, 59);
+    doc.rect(14, y, 182, 7, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(8.5);
+    doc.text("Fecha Satelital", 18, y + 5);
+    doc.text("Focos VIIRS", 68, y + 5);
+    doc.text("Área Est. (ha)", 106, y + 5);
+    doc.text("Variación vs. Día Anterior", 144, y + 5);
+    y += 7;
+
+    doc.setFont("helvetica", "normal");
+    dayEntries.forEach((d, idx) => {
+      const prev = idx > 0 ? dayEntries[idx - 1] : null;
+      const delta = prev ? Number((d.areaHa - prev.areaHa).toFixed(1)) : 0;
+      const deltaStr = prev ? `${delta >= 0 ? "+" : ""}${delta} ha` : "Inicio";
+      doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 252);
+      doc.rect(14, y, 182, 6.5, "F");
+      doc.setTextColor(30, 41, 59);
+      doc.text(d.date, 18, y + 4.5);
+      doc.text(String(d.count), 68, y + 4.5);
+      doc.text(`${d.areaHa} ha`, 106, y + 4.5);
+      doc.text(deltaStr, 144, y + 4.5);
+      y += 6.5;
+    });
+    y += 6;
+
+    // Despliegue operativo si existe
+    if (matchingEvents && matchingEvents.length > 0) {
+      const latest = matchingEvents[0];
+      const totalCombatHa = matchingEvents.reduce(
+        (s, ev) => s + (ev.dailyProgress || []).reduce((ds, d) => ds + (Number(d.hectares) || 0), 0),
+        0
+      );
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(10);
+      doc.setTextColor(15, 23, 42);
+      doc.text("DESPLIEGUE DE BRIGADAS EN LA ZONA", 14, y);
+      y += 5;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(9);
+      doc.text(`• Evento: ${latest.eventName} (${latest.state}${latest.municipality ? `, Mun. ${latest.municipality}` : ""}${latest.parish ? `, Parr. ${latest.parish}` : ""})`, 14, y);
+      y += 4.5;
+      doc.text(`• Combatientes: ${latest.fighters} | Unidades: ${latest.units} | Superficie combatida: ${totalCombatHa.toFixed(1)} ha`, 14, y);
+      y += 8;
+    }
+
+    // Imágenes satelitales día por día
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(10);
+    doc.setTextColor(15, 23, 42);
+    doc.text("REGISTRO VISUAL SATELITAL POR DÍA (CONTORNO DE PERÍMETRO)", 14, y);
+    y += 5;
+
+    for (const d of dayEntries) {
+      const imgData = await renderSatelliteSnapshotDataUrl(
+        d.pts,
+        hotspot.lat,
+        hotspot.lon,
+        d.date,
+        d.areaHa,
+        logoImg
+      );
+      if (y + 88 > 282) {
+        doc.addPage();
+        drawOfficialHeader();
+        y = 38;
+      }
+      doc.addImage(imgData, "JPEG", 14, y, 145, 86);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.5);
+      doc.setTextColor(60, 70, 85);
+      doc.text(`Fecha: ${d.date}`, 163, y + 12);
+      doc.text(`Focos: ${d.count}`, 163, y + 18);
+      doc.text(`Área: ~${d.areaHa} ha`, 163, y + 24);
+      y += 92;
+    }
+
+    const slug = hotspot.state.toLowerCase().replace(/\s+/g, "-");
+    doc.save(`informe-incendio-pc-tachira-${slug}-${lastDay.date}.pdf`);
+  } finally {
+    if (triggerBtn) {
+      triggerBtn.disabled = false;
+      triggerBtn.textContent = origText;
+    }
+  }
+}

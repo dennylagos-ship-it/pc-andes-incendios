@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Monitor de Riesgo de Incendios — Andes de Venezuela</title>
+  <link
+    rel="stylesheet"
+    href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+    crossorigin=""
+  />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img
+        src="./assets/pc-tachira-logo.jpg"
+        alt="Logo Protección Civil y Administración de Desastres Táchira"
+        class="brand-logo"
+      />
+      <div>
+        <h1>Protección Civil — Monitoreo de Incendios</h1>
+        <p class="subtitle">Zona Andina de Venezuela — Táchira, Mérida y Trujillo</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <label class="control-group">
+        <span>Estado</span>
+        <select id="stateFilter" aria-label="Filtrar por estado">
+          <option value="all">Todos (Andes)</option>
+          <option value="Mérida">Mérida</option>
+          <option value="Táchira">Táchira</option>
+          <option value="Trujillo">Trujillo</option>
+        </select>
+      </label>
+
+      <label class="control-group">
+        <span>Fuente Satelital</span>
+        <select id="modeSelect" aria-label="Modo de fuente satelital">
+          <option value="auto">Auto (FIRMS si hay clave / Simulación)</option>
+          <option value="simulation">Simulación Andina</option>
+          <option value="firms">NASA FIRMS (Tiempo real)</option>
+        </select>
+      </label>
+
+      <label class="control-group key-group">
+        <span>FIRMS Key (opcional)</span>
+        <input
+          id="firmsKeyInput"
+          type="password"
+          placeholder="MAP_KEY de NASA"
+          autocomplete="off"
+        />
+      </label>
+
+      <button id="refreshBtn" type="button" class="btn-primary">
+        Actualizar
+      </button>
+    </div>
+  </header>
+
+  <div id="statusBanner" class="banner hidden" role="status"></div>
+
+  <section class="kpi-grid" aria-label="Indicadores clave">
+    <article class="kpi-card">
+      <span class="kpi-label">Focos Activos</span>
+      <strong id="kpiHotspots" class="kpi-value">--</strong>
+      <span id="kpiHighRisk" class="kpi-sub">-- en riesgo alto/extremo</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Área Afectada Est.</span>
+      <strong id="kpiArea" class="kpi-value">-- ha</strong>
+      <span class="kpi-sub">Píxeles VIIRS (375 m)</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Temp. Promedio</span>
+      <strong id="kpiTemp" class="kpi-value">-- °C</strong>
+      <span class="kpi-sub">Estaciones andinas</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Humedad Relativa</span>
+      <strong id="kpiHumidity" class="kpi-value">-- %</strong>
+      <span class="kpi-sub">Umbral crítico &lt; 30 %</span>
+    </article>
+    <article class="kpi-card">
+      <span class="kpi-label">Viento Máximo</span>
+      <strong id="kpiWind" class="kpi-value">-- km/h</strong>
+      <span id="kpiUpdated" class="kpi-sub">Actualizando...</span>
+    </article>
+  </section>
+
+  <main class="workspace">
+    <section class="map-panel">
+      <div id="map" aria-label="Mapa de riesgo de incendios en los Andes venezolanos"></div>
+      <div class="map-legend">
+        <div><span class="dot dot-extreme"></span> Riesgo Extremo / Alto</div>
+        <div><span class="dot dot-moderate"></span> Riesgo Moderado</div>
+        <div><span class="dot dot-low"></span> Riesgo Bajo</div>
+        <div><span class="dot dot-protected"></span> Parque Nacional</div>
+        <div><span class="arrow-sample">➔</span> Dirección propagación (viento)</div>
+      </div>
+    </section>
+
+    <aside class="side-panel">
+      <div class="panel-section">
+        <h2>Alertas Tempranas <span id="alertCountBadge" class="badge badge-alto">0</span></h2>
+        <div id="alertList" class="card-list"></div>
+      </div>
+
+      <div class="panel-section">
+        <h2>Focos de Calor Detectados</h2>
+        <div id="hotspotList" class="card-list"></div>
+      </div>
+
+      <div class="panel-section">
+        <h2>Clima Actual en Estaciones</h2>
+        <div id="stationList" class="station-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <script
+    src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+    crossorigin=""
+  ></script>
+  <script src="./app.js"></script>
+</body>
+</html>

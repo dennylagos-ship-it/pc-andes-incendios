@@ -681,6 +681,12 @@ body {
   font-weight: 600;
 }
 
+.history-table th,
+.history-table td {
+  padding: 0.45rem 0.6rem;
+  font-size: 0.82rem;
+}
+
 @media (max-width: 1060px) {
   .response-grid {
     grid-template-columns: 1fr;

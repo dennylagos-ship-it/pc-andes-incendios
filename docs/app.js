@@ -728,7 +728,7 @@ function inferState(lat, lon) {
   return "Mérida";
 }
 
-async function fetchFirmsClient(mapKey) {
+async function fetchFirmsClient(mapKey, days = 3, limit = 80) {
   const sources = ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "VIIRS_SNPP_NRT"];
   const allItems = [];
   let anySuccess = false;
@@ -736,7 +736,7 @@ async function fetchFirmsClient(mapKey) {
 
   await Promise.all(
     sources.map(async (src) => {
-      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(mapKey)}/${src}/-72.55,7.35,-70.00,9.95/3`;
+      const url = `https://firms.modaps.eosdis.nasa.gov/api/area/csv/${encodeURIComponent(mapKey)}/${src}/-72.55,7.35,-70.00,9.95/${days}`;
       try {
         const resp = await fetch(url);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
@@ -768,6 +768,7 @@ async function fetchFirmsClient(mapKey) {
             frp: Math.round(frp * 10) / 10,
             confidence: cols[idx("confidence")] || "nominal",
             satellite: cols[idx("satellite")] || src.replace("_NRT", ""),
+            acq_date: acqDate,
             acq_datetime: `${acqDate} ${acqTime.slice(0, 2)}:${acqTime.slice(2)} UTC`.trim(),
             sort_key: `${acqDate}${acqTime}`,
             cluster_pixels: 1,
@@ -783,9 +784,9 @@ async function fetchFirmsClient(mapKey) {
     throw new Error(lastError || "Error consultando NASA FIRMS");
   }
 
-  // Ordenar por detección más reciente y limitar a 80 focos para mantener el mapa fluido
+  // Ordenar por detección más reciente
   allItems.sort((a, b) => b.sort_key.localeCompare(a.sort_key));
-  return allItems.slice(0, 80);
+  return limit > 0 ? allItems.slice(0, limit) : allItems;
 }
 
 async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
@@ -2026,3 +2027,174 @@ if (toggleSidebarBtn) {
     }, 150);
   });
 }
+
+// ==========================================
+// REPORTE HISTÓRICO SATELITAL FIRMS (5-10 DÍAS)
+// ==========================================
+const historyDaysSelect = document.getElementById("historyDaysSelect");
+const loadHistoryBtn = document.getElementById("loadHistoryBtn");
+const showAllDaysBtn = document.getElementById("showAllDaysBtn");
+const exportHistoryCsvBtn = document.getElementById("exportHistoryCsvBtn");
+const historyTableBody = document.getElementById("historyTableBody");
+
+let lastHistoryRawItems = [];
+let lastHistoryGrouped = [];
+
+async function loadHistoricalFirmsReport() {
+  const mapKey = firmsKeyEl.value.trim();
+  if (!mapKey) {
+    historyTableBody.innerHTML =
+      '<tr><td colspan="7" class="kpi-sub">Ingresa tu NASA FIRMS Key arriba para consultar el histórico.</td></tr>';
+    return;
+  }
+
+  const days = parseInt(historyDaysSelect?.value || "5", 10);
+  if (loadHistoryBtn) {
+    loadHistoryBtn.disabled = true;
+    loadHistoryBtn.textContent = "Consultando...";
+  }
+
+  try {
+    const allItems = await fetchFirmsClient(mapKey, days, 0);
+    const andeanItems = allItems.filter((h) =>
+      ["Táchira", "Mérida", "Trujillo"].some((s) => h.state.includes(s))
+    );
+    lastHistoryRawItems = andeanItems;
+
+    const byDate = new Map();
+    for (const item of andeanItems) {
+      const dt = item.acq_date || "Sin fecha";
+      if (!byDate.has(dt)) {
+        byDate.set(dt, { date: dt, tachira: 0, merida: 0, trujillo: 0, total: 0, items: [] });
+      }
+      const row = byDate.get(dt);
+      if (item.state.includes("Táchira")) row.tachira += 1;
+      else if (item.state.includes("Mérida")) row.merida += 1;
+      else if (item.state.includes("Trujillo")) row.trujillo += 1;
+      row.total += 1;
+      row.items.push(item);
+    }
+
+    lastHistoryGrouped = Array.from(byDate.values()).sort((a, b) => b.date.localeCompare(a.date));
+    historyTableBody.replaceChildren();
+
+    if (lastHistoryGrouped.length === 0) {
+      historyTableBody.innerHTML = `<tr><td colspan="7" class="kpi-sub">Sin detecciones en los últimos ${days} días en los Andes.</td></tr>`;
+      return;
+    }
+
+    for (const dayRow of lastHistoryGrouped) {
+      const areaHa = (dayRow.total * VIIRS_PIXEL_HECTARES).toFixed(1);
+      const tr = document.createElement("tr");
+
+      const cells = [
+        dayRow.date,
+        String(dayRow.tachira),
+        String(dayRow.merida),
+        String(dayRow.trujillo),
+        String(dayRow.total),
+        `${areaHa} ha`,
+      ];
+      for (const txt of cells) {
+        const td = document.createElement("td");
+        td.textContent = txt;
+        tr.appendChild(td);
+      }
+
+      const tdAction = document.createElement("td");
+      const viewBtn = document.createElement("button");
+      viewBtn.type = "button";
+      viewBtn.className = "btn-small";
+      viewBtn.textContent = "Ver en Mapa";
+      viewBtn.addEventListener("click", () => renderHistoricalDayOnMap(dayRow));
+      tdAction.appendChild(viewBtn);
+      tr.appendChild(tdAction);
+
+      historyTableBody.appendChild(tr);
+    }
+  } catch (err) {
+    historyTableBody.innerHTML = `<tr><td colspan="7" class="kpi-sub">Error consultando histórico: ${err.message}</td></tr>`;
+  } finally {
+    if (loadHistoryBtn) {
+      loadHistoryBtn.disabled = false;
+      loadHistoryBtn.textContent = "Consultar Histórico";
+    }
+  }
+}
+
+async function renderHistoricalDayOnMap(dayRow) {
+  const sample = dayRow.items.slice(0, 80);
+  const enriched = await Promise.all(
+    sample.map(async (h) => {
+      const weather = await fetchOpenMeteoClient(h.lat, h.lon);
+      const risk = computeFireRisk(weather.temperature_c, weather.humidity_pct, weather.wind_speed_kmh, h.frp);
+      return {
+        ...h,
+        area_ha: VIIRS_PIXEL_HECTARES,
+        affected_radius_m: 211,
+        weather,
+        risk,
+        nearest_protected: nearestProtectedArea(h.lat, h.lon),
+      };
+    })
+  );
+
+  const totalDayHa = Number((dayRow.total * VIIRS_PIXEL_HECTARES).toFixed(1));
+  const data = {
+    region: "Zona Andina de Venezuela",
+    source_mode: "firms",
+    warning: `Mostrando histórico del día ${dayRow.date} (${dayRow.total} detecciones • ~${totalDayHa} ha).`,
+    updated_utc: new Date().toISOString(),
+    summary: {
+      active_hotspots: dayRow.total,
+      total_affected_ha: totalDayHa,
+      avg_temperature_c: "--",
+      avg_humidity_pct: "--",
+      max_wind_kmh: "--",
+      high_risk_count: enriched.filter((h) => ["Alto", "Extremo"].includes(h.risk.level)).length,
+    },
+    hotspots: enriched,
+    stations: [],
+    protected_areas: PROTECTED_AREAS,
+  };
+
+  statusBanner.textContent = data.warning;
+  statusBanner.classList.remove("hidden");
+  showAllDaysBtn?.classList.remove("hidden");
+  renderKPIs(data);
+  renderMapLayers(data);
+  renderSideLists(data);
+  document.getElementById("map")?.scrollIntoView({ behavior: "smooth" });
+}
+
+loadHistoryBtn?.addEventListener("click", loadHistoricalFirmsReport);
+
+showAllDaysBtn?.addEventListener("click", () => {
+  showAllDaysBtn.classList.add("hidden");
+  loadMonitorData();
+});
+
+exportHistoryCsvBtn?.addEventListener("click", () => {
+  if (lastHistoryGrouped.length === 0) return;
+  const rows = [
+    ["Fecha (UTC)", "Focos Tachira", "Focos Merida", "Focos Trujillo", "Total Focos", "Area Afectada Est. (ha)"],
+  ];
+  for (const d of lastHistoryGrouped) {
+    rows.push([
+      d.date,
+      d.tachira,
+      d.merida,
+      d.trujillo,
+      d.total,
+      (d.total * VIIRS_PIXEL_HECTARES).toFixed(1),
+    ]);
+  }
+  const csv = "\uFEFF" + rows.map((r) => r.map((v) => `"${String(v).replace(/"/g, '""')}"`).join(",")).join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `historico-firms-andes-${historyDaysSelect?.value || 5}d.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+});

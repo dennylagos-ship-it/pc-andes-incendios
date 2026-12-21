@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=21" />
+  <link rel="stylesheet" href="./styles.css?v=22" />
 </head>
 <body>
   <header class="topbar">
@@ -261,12 +261,50 @@
     </div>
   </section>
 
+  <section class="response-section" aria-label="Reporte Histórico Satelital">
+    <div class="section-header">
+      <div>
+        <h2>Histórico Satelital FIRMS — Áreas Afectadas por Día</h2>
+        <p class="subtitle">Consulta detecciones de hasta 10 días atrás agrupadas por fecha y estado andino</p>
+      </div>
+      <div class="section-actions" style="display:flex; flex-wrap:wrap; gap:0.5rem; align-items:center;">
+        <select id="historyDaysSelect" aria-label="Días históricos" class="btn-secondary">
+          <option value="5" selected>Últimos 5 días</option>
+          <option value="7">Últimos 7 días</option>
+          <option value="10">Últimos 10 días</option>
+          <option value="3">Últimos 3 días</option>
+        </select>
+        <button id="loadHistoryBtn" type="button" class="btn-primary">Consultar Histórico</button>
+        <button id="showAllDaysBtn" type="button" class="btn-secondary hidden">Ver Todos en Mapa</button>
+        <button id="exportHistoryCsvBtn" type="button" class="btn-secondary">Exportar Histórico CSV</button>
+      </div>
+    </div>
+    <div class="daily-table-wrap">
+      <table class="daily-table history-table">
+        <thead>
+          <tr>
+            <th>Fecha (UTC)</th>
+            <th>Táchira</th>
+            <th>Mérida</th>
+            <th>Trujillo</th>
+            <th>Total Focos</th>
+            <th>Área Afectada Est.</th>
+            <th>Mapa</th>
+          </tr>
+        </thead>
+        <tbody id="historyTableBody">
+          <tr><td colspan="7" class="kpi-sub">Pulsa "Consultar Histórico" para cargar el desglose día por día.</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
   <script
     src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="./app.js?v=21"></script>
+  <script src="./app.js?v=22"></script>
 </body>
 </html>

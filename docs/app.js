@@ -267,6 +267,8 @@ function renderMapLayers(data) {
 
   // Agrupar detecciones FIRMS cercanas y dibujar el contorno de cada zona de detección
   const clusters = clusterHotspots(data.hotspots, 5.5);
+  const hotspotClusterMap = new Map();
+
   for (const group of clusters) {
     const maxRisk = group.some((g) => g.risk.level === "Extremo")
       ? "Extremo"
@@ -276,8 +278,9 @@ function renderMapLayers(data) {
       ? "Moderado"
       : "Bajo";
     const zoneColor = riskColor(maxRisk);
-    const totalClusterHa = group.reduce((s, g) => s + g.area_ha, 0).toFixed(1);
+    const totalClusterHa = Number(group.reduce((s, g) => s + g.area_ha, 0).toFixed(1));
 
+    let groupContour = null;
     if (group.length >= 2) {
       // Margen de ~450m alrededor de cada punto para que el contorno abrace toda la zona FIRMS
       const paddedPts = [];
@@ -286,8 +289,8 @@ function renderMapLayers(data) {
           paddedPts.push(destinationPoint(pt.lat, pt.lon, deg, 0.45));
         }
       }
-      const contour = convexHull(paddedPts);
-      const contourPoly = L.polygon(contour, {
+      groupContour = convexHull(paddedPts);
+      const contourPoly = L.polygon(groupContour, {
         color: zoneColor,
         weight: 2.2,
         opacity: 0.95,
@@ -299,30 +302,43 @@ function renderMapLayers(data) {
         `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
       );
       contourPoly.on("click", () =>
-        showMapIncidentOverlay(group[0], Number(totalClusterHa), group.length, contour)
+        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
       );
     } else {
       // Foco aislado: contorno de celda VIIRS (~375m) sin relleno pesado
       const pt = group[0];
-      const cellContour = [
+      groupContour = [
         destinationPoint(pt.lat, pt.lon, 315, 0.32),
         destinationPoint(pt.lat, pt.lon, 45, 0.32),
         destinationPoint(pt.lat, pt.lon, 135, 0.32),
         destinationPoint(pt.lat, pt.lon, 225, 0.32),
       ];
-      const cellPoly = L.polygon(cellContour, {
+      const cellPoly = L.polygon(groupContour, {
         color: zoneColor,
         weight: 1.8,
         opacity: 0.9,
         fillColor: zoneColor,
         fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
-      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, cellContour));
+      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, groupContour));
+    }
+
+    for (const pt of group) {
+      hotspotClusterMap.set(pt.id, {
+        areaHa: totalClusterHa,
+        count: group.length,
+        contour: groupContour,
+      });
     }
   }
 
   data.hotspots.forEach((h, idx) => {
     const color = riskColor(h.risk.level);
+    const clusterInfo = hotspotClusterMap.get(h.id) || {
+      areaHa: h.area_ha,
+      count: 1,
+      contour: null,
+    };
 
     // Punto exacto de detección FIRMS dentro del contorno de la zona
     const fireIcon = L.divIcon({
@@ -332,7 +348,9 @@ function renderMapLayers(data) {
       iconAnchor: [3, 3],
     });
     const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
-    marker.on("click", () => showMapIncidentOverlay(h, h.area_ha, 1, null));
+    marker.on("click", () =>
+      showMapIncidentOverlay(h, clusterInfo.areaHa, clusterInfo.count, clusterInfo.contour)
+    );
 
     if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
       drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
@@ -1276,23 +1294,26 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
   }
   overlayBodyEl.appendChild(satBlock);
 
-  // Bloque 2: Resumen de unidades, combatientes y horas de respuesta para ese estado/evento
+  // Bloque 2: Resumen de unidades, combatientes y horas de respuesta específico para ESTE incendio
   const events = loadResponseEvents();
-  const matching = events.filter(
-    (ev) => ev.state && ev.state.toLowerCase() === hotspot.state.toLowerCase()
-  );
+  const zoneClean = hotspot.zone.toLowerCase();
+  const matching = events.filter((ev) => {
+    if (ev.hotspotId && ev.hotspotId === hotspot.id) return true;
+    const evName = (ev.eventName || "").toLowerCase();
+    return evName.includes(zoneClean) || zoneClean.includes(evName.replace("incendio ", ""));
+  });
 
   const respBlock = document.createElement("div");
   respBlock.className = "overlay-block";
 
   const respTitle = document.createElement("strong");
-  respTitle.textContent = `Despliegue Operativo en ${hotspot.state}`;
+  respTitle.textContent = "Despliegue de Brigadas (Este Incendio)";
   respBlock.appendChild(respTitle);
 
   if (matching.length === 0) {
     const empty = document.createElement("div");
     empty.className = "overlay-muted";
-    empty.textContent = "Sin brigadas registradas aún para este estado.";
+    empty.textContent = "Sin brigadas asignadas todavía a este foco específico.";
     respBlock.appendChild(empty);
   } else {
     const totalFighters = matching.reduce((s, ev) => s + (Number(ev.fighters) || 0), 0);
@@ -1306,12 +1327,12 @@ function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = nul
     const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
 
     const lines = [
-      `Combatientes activos: ${totalFighters} (en ${matching.length} ${matching.length === 1 ? "evento" : "eventos"})`,
+      `Combatientes en sitio: ${totalFighters}`,
       `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
-      `Superficie combatida: ${totalCombatHa.toFixed(1)} ha`,
+      `Superficie combatida (este evento): ${totalCombatHa.toFixed(1)} ha`,
     ];
     for (const line of lines) {
       const div = document.createElement("div");

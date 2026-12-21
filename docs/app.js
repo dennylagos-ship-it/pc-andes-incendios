@@ -1102,8 +1102,12 @@ const respStateSelect = document.getElementById("respState");
 const respMunicipalitySelect = document.getElementById("respMunicipality");
 const respTodayDateInput = document.getElementById("respTodayDate");
 const responseForm = document.getElementById("responseForm");
+const responseFormTitle = document.getElementById("responseFormTitle");
+const saveResponseBtn = document.getElementById("saveResponseBtn");
+const cancelEditBtn = document.getElementById("cancelEditBtn");
 const responseListEl = document.getElementById("responseList");
 const exportCsvBtn = document.getElementById("exportCsvBtn");
+let editingEventId = null;
 
 function populateMunicipalities(stateName) {
   if (!respMunicipalitySelect) return;
@@ -1216,6 +1220,12 @@ function renderResponseModule() {
       renderResponseModule();
     });
 
+    const editBtn = document.createElement("button");
+    editBtn.type = "button";
+    editBtn.className = "btn-small";
+    editBtn.textContent = "Editar";
+    editBtn.addEventListener("click", () => startEditResponse(ev));
+
     const delBtn = document.createElement("button");
     delBtn.type = "button";
     delBtn.className = "btn-remove";
@@ -1224,10 +1234,11 @@ function renderResponseModule() {
       const updated = loadResponseEvents().filter((item) => item.id !== ev.id);
       saveResponseEvents(updated);
       deleteEventInCloud(ev.id);
+      if (editingEventId === ev.id) resetEditMode();
       renderResponseModule();
     });
 
-    actionsWrap.append(addDayBtn, delBtn);
+    actionsWrap.append(addDayBtn, editBtn, delBtn);
     top.append(titleWrap, actionsWrap);
 
     const meta = document.createElement("div");
@@ -1277,6 +1288,55 @@ function renderResponseModule() {
   }
 }
 
+function resetEditMode() {
+  editingEventId = null;
+  if (responseFormTitle) responseFormTitle.textContent = "Reporte Rápido de Despliegue";
+  if (saveResponseBtn) saveResponseBtn.textContent = "Guardar Despliegue";
+  cancelEditBtn?.classList.add("hidden");
+  responseForm.reset();
+  populateMunicipalities(document.getElementById("respState").value);
+  setDefaultFormDates();
+}
+
+function startEditResponse(ev) {
+  editingEventId = ev.id;
+  if (responseFormTitle) responseFormTitle.textContent = "Editando Despliegue";
+  if (saveResponseBtn) saveResponseBtn.textContent = "Actualizar Despliegue";
+  cancelEditBtn?.classList.remove("hidden");
+
+  document.getElementById("respState").value = ev.state || "Táchira";
+  populateMunicipalities(ev.state || "Táchira");
+  if (ev.municipality) {
+    document.getElementById("respMunicipality").value = ev.municipality;
+  }
+  document.getElementById("respParish").value = ev.parish || "";
+  document.getElementById("respEventName").value = ev.eventName || "";
+  document.getElementById("respActivationTime").value = ev.activationTime || "";
+  document.getElementById("respArrivalTime").value = ev.arrivalTime || "";
+  document.getElementById("respFighters").value = ev.fighters || 1;
+  document.getElementById("respUnits").value = ev.units || "";
+
+  const firstDay = (ev.dailyProgress && ev.dailyProgress[0]) || null;
+  if (firstDay) {
+    document.getElementById("respTodayHa").value = firstDay.hectares ?? 0;
+    document.getElementById("respTodayDate").value = firstDay.date || new Date().toISOString().slice(0, 10);
+  }
+
+  const orgs = new Set(ev.organisms || []);
+  const knownVals = new Set();
+  document.querySelectorAll("#respOrgsGroup input[type='checkbox']").forEach((cb) => {
+    cb.checked = orgs.has(cb.value);
+    knownVals.add(cb.value);
+  });
+  const extras = (ev.organisms || []).filter((o) => !knownVals.has(o));
+  const otherInput = document.getElementById("respOtherOrg");
+  if (otherInput) otherInput.value = extras.join(", ");
+
+  responseForm.scrollIntoView({ behavior: "smooth" });
+}
+
+cancelEditBtn?.addEventListener("click", resetEditMode);
+
 responseForm.addEventListener("submit", (e) => {
   e.preventDefault();
 
@@ -1290,27 +1350,54 @@ responseForm.addEventListener("submit", (e) => {
   const todayDate = document.getElementById("respTodayDate").value || new Date().toISOString().slice(0, 10);
   const selectedState = document.getElementById("respState").value;
 
-  const newEvent = {
-    id: `resp-${Date.now()}`,
-    eventName: document.getElementById("respEventName").value.trim(),
-    state: selectedState,
-    municipality: document.getElementById("respMunicipality").value,
-    parish: document.getElementById("respParish").value.trim(),
-    activationTime: document.getElementById("respActivationTime").value,
-    arrivalTime: document.getElementById("respArrivalTime").value,
-    fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
-    units: document.getElementById("respUnits").value.trim(),
-    organisms: checkedOrgs,
-    dailyProgress: [{ date: todayDate, hectares: todayHa, note: "Despliegue inicial" }],
-  };
-
   const current = loadResponseEvents();
-  saveResponseEvents([newEvent, ...current]);
-  upsertEventInCloud(newEvent);
-  responseForm.reset();
-  populateMunicipalities(selectedState);
-  document.getElementById("respState").value = selectedState;
-  setDefaultFormDates();
+  if (editingEventId) {
+    const existing = current.find((item) => item.id === editingEventId);
+    const prevDaily = existing && Array.isArray(existing.dailyProgress) ? [...existing.dailyProgress] : [];
+    if (prevDaily.length > 0) {
+      prevDaily[0] = { ...prevDaily[0], date: todayDate, hectares: todayHa };
+    } else {
+      prevDaily.push({ date: todayDate, hectares: todayHa, note: "Despliegue inicial" });
+    }
+    const updatedEvent = {
+      id: editingEventId,
+      eventName: document.getElementById("respEventName").value.trim(),
+      state: selectedState,
+      municipality: document.getElementById("respMunicipality").value,
+      parish: document.getElementById("respParish").value.trim(),
+      activationTime: document.getElementById("respActivationTime").value,
+      arrivalTime: document.getElementById("respArrivalTime").value,
+      fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
+      units: document.getElementById("respUnits").value.trim(),
+      organisms: checkedOrgs,
+      dailyProgress: prevDaily,
+    };
+    const updatedList = current.map((item) => (item.id === editingEventId ? updatedEvent : item));
+    saveResponseEvents(updatedList);
+    upsertEventInCloud(updatedEvent);
+    resetEditMode();
+  } else {
+    const newEvent = {
+      id: `resp-${Date.now()}`,
+      eventName: document.getElementById("respEventName").value.trim(),
+      state: selectedState,
+      municipality: document.getElementById("respMunicipality").value,
+      parish: document.getElementById("respParish").value.trim(),
+      activationTime: document.getElementById("respActivationTime").value,
+      arrivalTime: document.getElementById("respArrivalTime").value,
+      fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
+      units: document.getElementById("respUnits").value.trim(),
+      organisms: checkedOrgs,
+      dailyProgress: [{ date: todayDate, hectares: todayHa, note: "Despliegue inicial" }],
+    };
+    saveResponseEvents([newEvent, ...current]);
+    upsertEventInCloud(newEvent);
+    responseForm.reset();
+    populateMunicipalities(selectedState);
+    document.getElementById("respState").value = selectedState;
+    setDefaultFormDates();
+  }
+
   renderResponseModule();
 });
 

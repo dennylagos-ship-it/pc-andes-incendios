@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=15" />
+  <link rel="stylesheet" href="./styles.css?v=16" />
 </head>
 <body>
   <header class="topbar">
@@ -175,7 +175,7 @@
 
     <div class="response-grid">
       <form id="responseForm" class="response-form">
-        <h3>Reporte Rápido de Despliegue</h3>
+        <h3 id="responseFormTitle">Reporte Rápido de Despliegue</h3>
 
         <div class="form-row-3">
           <label class="field">
@@ -245,7 +245,10 @@
           <input id="respOtherOrg" type="text" placeholder="Otro organismo (opcional, ej. Cruz Roja, Alcaldía)" />
         </div>
 
-        <button type="submit" class="btn-primary">Guardar Despliegue</button>
+        <div style="display:flex; gap:0.5rem;">
+          <button id="saveResponseBtn" type="submit" class="btn-primary" style="flex:1;">Guardar Despliegue</button>
+          <button id="cancelEditBtn" type="button" class="btn-secondary hidden">Cancelar</button>
+        </div>
       </form>
 
       <div class="response-list-panel">
@@ -261,6 +264,6 @@
   ></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
-  <script src="./app.js?v=15"></script>
+  <script src="./app.js?v=16"></script>
 </body>
 </html>

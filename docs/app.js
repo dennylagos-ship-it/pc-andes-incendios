@@ -32,20 +32,26 @@ if (HAS_LEAFLET) {
   });
 
   topoLayer.addTo(map);
+
+  hotspotsLayer = L.layerGroup().addTo(map);
+  windVectorsLayer = L.layerGroup().addTo(map);
+  protectedLayer = L.layerGroup();
+  stationsLayer = L.layerGroup().addTo(map);
+
   L.control.layers(
     {
       "Topográfico (Relieve Andino)": topoLayer,
       "Satelital (Esri)": satelliteLayer,
       "Mapa Base (OSM)": osmLayer,
     },
-    {},
+    {
+      "Focos de Calor": hotspotsLayer,
+      "Vectores de Viento": windVectorsLayer,
+      "Estaciones Clima": stationsLayer,
+      "Áreas Protegidas (Geocercas)": protectedLayer,
+    },
     { position: "topright" }
   ).addTo(map);
-
-  hotspotsLayer = L.layerGroup().addTo(map);
-  windVectorsLayer = L.layerGroup().addTo(map);
-  protectedLayer = L.layerGroup().addTo(map);
-  stationsLayer = L.layerGroup().addTo(map);
 }
 
 const stateFilterEl = document.getElementById("stateFilter");
@@ -166,8 +172,10 @@ function renderMapLayers(data) {
       radius: area.radius_km * 1000,
       color: "#10b981",
       weight: 1,
+      dashArray: "4, 6",
+      opacity: 0.45,
       fillColor: "#10b981",
-      fillOpacity: 0.08,
+      fillOpacity: 0.04,
     })
       .bindTooltip(`${area.name} (${area.state})`)
       .addTo(protectedLayer);
@@ -179,7 +187,7 @@ function renderMapLayers(data) {
       color: "#e2e8f0",
       weight: 1.5,
       fillColor: "#0ea5e9",
-      fillOpacity: 0.9,
+      fillOpacity: 0.95,
     })
       .bindTooltip(
         `${st.name}: ${st.weather.temperature_c} °C | ${st.weather.humidity_pct}% HR | Viento ${st.weather.wind_speed_kmh} km/h`
@@ -187,19 +195,36 @@ function renderMapLayers(data) {
       .addTo(stationsLayer);
   }
 
-  for (const h of data.hotspots) {
+  data.hotspots.forEach((h, idx) => {
     const color = riskColor(h.risk.level);
-    const circle = L.circle([h.lat, h.lon], {
-      radius: Math.max(h.affected_radius_m, 900),
-      color,
-      weight: 2,
+    const markerRadius = Math.max(5, Math.min(11, 5 + (h.frp || 10) / 15));
+
+    // Halo térmico suave sin borde duro
+    L.circleMarker([h.lat, h.lon], {
+      radius: markerRadius + 6,
+      stroke: false,
       fillColor: color,
-      fillOpacity: 0.35,
+      fillOpacity: 0.22,
+      interactive: false,
     }).addTo(hotspotsLayer);
 
-    circle.bindPopup(buildHotspotPopup(h));
-    drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
-  }
+    // Núcleo del foco de calor
+    const core = L.circleMarker([h.lat, h.lon], {
+      radius: markerRadius,
+      color: "#ffffff",
+      weight: 1,
+      opacity: 0.85,
+      fillColor: color,
+      fillOpacity: 0.9,
+    }).addTo(hotspotsLayer);
+
+    core.bindPopup(buildHotspotPopup(h));
+
+    // Mostrar vector de viento solo en focos de riesgo Alto/Extremo o los primeros 15 para evitar saturación
+    if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
+      drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
+    }
+  });
 }
 
 function generateAlerts(hotspots) {

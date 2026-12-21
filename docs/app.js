@@ -1843,7 +1843,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     return [mapX + (wx - originWx), mapY + (wy - originWy)];
   };
 
-  // Cargar y dibujar tiles reales del mapa satelital (Esri World Imagery, CORS=*)
+  // Cargar y dibujar tiles reales de OpenTopoMap (curvas de nivel y relieve, CORS=*)
   const startTileX = Math.floor(originWx / 256);
   const endTileX = Math.floor((originWx + mapW) / 256);
   const startTileY = Math.floor(originWy / 256);
@@ -1861,9 +1861,9 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const tilePromises = [];
   for (let tx = startTileX; tx <= endTileX; tx++) {
     for (let ty = startTileY; ty <= endTileY; ty++) {
-      const satUrl = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
+      const topoUrl = `https://a.tile.opentopomap.org/${zoom}/${tx}/${ty}.png`;
       tilePromises.push(
-        loadTile(satUrl).then((img) => ({
+        loadTile(topoUrl).then((img) => ({
           img,
           dx: mapX + tx * 256 - originWx,
           dy: mapY + ty * 256 - originWy,
@@ -1883,8 +1883,8 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
       ctx.drawImage(t.img, t.dx, t.dy, 256, 256);
     }
   }
-  // Ligero contraste para que resalte el perímetro y las etiquetas
-  ctx.fillStyle = "rgba(11, 17, 26, 0.22)";
+  // Contraste muy sutil para conservar curvas de nivel y resaltar el perímetro
+  ctx.fillStyle = "rgba(11, 17, 26, 0.08)";
   ctx.fillRect(mapX, mapY, mapW, mapH);
 
   // Dibujar contorno del perímetro
@@ -2444,7 +2444,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
   const tilePromises = [];
   for (let tx = Math.floor(originWx / 256); tx <= Math.floor((originWx + canvas.width) / 256); tx++) {
     for (let ty = Math.floor(originWy / 256); ty <= Math.floor((originWy + canvas.height) / 256); ty++) {
-      const url = `https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/${zoom}/${ty}/${tx}`;
+      const url = `https://a.tile.opentopomap.org/${zoom}/${tx}/${ty}.png`;
       tilePromises.push(
         loadTile(url).then((img) => ({ img, dx: tx * 256 - originWx, dy: ty * 256 - originWy }))
       );
@@ -2455,7 +2455,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     if (t.img) ctx.drawImage(t.img, t.dx, t.dy, 256, 256);
   }
 
-  ctx.fillStyle = "rgba(11, 17, 26, 0.2)";
+  ctx.fillStyle = "rgba(11, 17, 26, 0.08)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Dibujar contorno del día

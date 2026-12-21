@@ -1841,3 +1841,15 @@ document.addEventListener("fullscreenchange", () => {
 if (new URLSearchParams(window.location.search).get("kiosk") === "1") {
   enterKioskMode(false);
 }
+
+// Pestaña / botón para ocultar o mostrar la ventana de Alertas Tempranas
+const toggleAlertsBtn = document.getElementById("toggleAlertsBtn");
+const alertListContainer = document.getElementById("alertList");
+
+if (toggleAlertsBtn && alertListContainer) {
+  toggleAlertsBtn.addEventListener("click", () => {
+    const isHidden = alertListContainer.classList.toggle("hidden");
+    toggleAlertsBtn.textContent = isHidden ? "Mostrar" : "Ocultar";
+    toggleAlertsBtn.setAttribute("aria-expanded", String(!isHidden));
+  });
+}

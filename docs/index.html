@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=12" />
+  <link rel="stylesheet" href="./styles.css?v=13" />
 </head>
 <body>
   <header class="topbar">
@@ -121,7 +121,10 @@
 
     <aside class="side-panel">
       <div class="panel-section">
-        <h2>Alertas Tempranas <span id="alertCountBadge" class="badge badge-alto">0</span></h2>
+        <div class="panel-toggle-header">
+          <h2>Alertas Tempranas <span id="alertCountBadge" class="badge badge-alto">0</span></h2>
+          <button id="toggleAlertsBtn" type="button" class="btn-small" aria-expanded="true">Ocultar</button>
+        </div>
         <div id="alertList" class="card-list"></div>
       </div>
 
@@ -253,6 +256,6 @@
     src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script src="./app.js?v=12"></script>
+  <script src="./app.js?v=13"></script>
 </body>
 </html>

@@ -280,6 +280,22 @@ body {
   color: var(--text);
 }
 
+.panel-toggle-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.panel-toggle-header h2 {
+  margin-bottom: 0;
+}
+
+.card-list.hidden {
+  display: none;
+}
+
 .card-list,
 .station-list {
   display: flex;

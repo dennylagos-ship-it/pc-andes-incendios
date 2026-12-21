@@ -298,7 +298,7 @@ function renderMapLayers(data) {
       contourPoly.bindTooltip(
         `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
       );
-      contourPoly.bindPopup(buildHotspotPopup(group[0]));
+      contourPoly.on("click", () => showMapIncidentOverlay(group[0], Number(totalClusterHa), group.length));
     } else {
       // Foco aislado: contorno de celda VIIRS (~375m) sin relleno pesado
       const pt = group[0];
@@ -315,7 +315,7 @@ function renderMapLayers(data) {
         fillColor: zoneColor,
         fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
-      cellPoly.bindPopup(buildHotspotPopup(pt));
+      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1));
     }
   }
 
@@ -330,7 +330,7 @@ function renderMapLayers(data) {
       iconAnchor: [3, 3],
     });
     const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
-    marker.bindPopup(buildHotspotPopup(h));
+    marker.on("click", () => showMapIncidentOverlay(h, h.area_ha, 1));
 
     if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
       drawWindVector(h.lat, h.lon, h.weather.wind_to_deg, h.weather.wind_speed_kmh);
@@ -409,7 +409,8 @@ function renderSideLists(data) {
       const card = document.createElement("article");
       card.className = "hotspot-card";
       card.addEventListener("click", () => {
-        map.flyTo([h.lat, h.lon], 11, { duration: 0.7 });
+        if (map) map.flyTo([h.lat, h.lon], 11, { duration: 0.7 });
+        showMapIncidentOverlay(h, h.area_ha, 1);
       });
 
       const header = document.createElement("div");
@@ -1239,3 +1240,98 @@ exportCsvBtn.addEventListener("click", () => {
 // Inicializar formulario con 1 fila diaria y renderizar bitácora
 addDailyRow();
 renderResponseModule();
+
+// Ventana flotante en esquina del mapa al seleccionar un área de incendio
+const mapIncidentOverlay = document.getElementById("mapIncidentOverlay");
+const overlayTitleEl = document.getElementById("overlayTitle");
+const overlayBodyEl = document.getElementById("overlayBody");
+const closeOverlayBtn = document.getElementById("closeOverlayBtn");
+
+if (closeOverlayBtn && mapIncidentOverlay) {
+  closeOverlayBtn.addEventListener("click", () => {
+    mapIncidentOverlay.classList.add("hidden");
+  });
+}
+
+function showMapIncidentOverlay(hotspot, areaHa, pixelCount) {
+  if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
+
+  overlayTitleEl.textContent = `${hotspot.state} • ${hotspot.zone}`;
+  overlayBodyEl.replaceChildren();
+
+  // Bloque 1: Datos satelitales y meteorológicos del área seleccionada
+  const satBlock = document.createElement("div");
+  satBlock.className = "overlay-block";
+  const satLines = [
+    `Superficie detectada: ~${areaHa} ha (${pixelCount} ${pixelCount === 1 ? "foco" : "focos"}) • Riesgo ${hotspot.risk.level}`,
+    `Clima: ${hotspot.weather.temperature_c} °C | ${hotspot.weather.humidity_pct}% HR | Viento ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}`,
+    `Área protegida cercana: ${hotspot.nearest_protected.name} (${hotspot.nearest_protected.distance_km} km)`,
+  ];
+  for (const text of satLines) {
+    const p = document.createElement("div");
+    p.textContent = text;
+    satBlock.appendChild(p);
+  }
+  overlayBodyEl.appendChild(satBlock);
+
+  // Bloque 2: Resumen de unidades, combatientes y horas de respuesta para ese estado/evento
+  const events = loadResponseEvents();
+  const matching = events.filter(
+    (ev) => ev.state && ev.state.toLowerCase() === hotspot.state.toLowerCase()
+  );
+
+  const respBlock = document.createElement("div");
+  respBlock.className = "overlay-block";
+
+  const respTitle = document.createElement("strong");
+  respTitle.textContent = `Despliegue Operativo en ${hotspot.state}`;
+  respBlock.appendChild(respTitle);
+
+  if (matching.length === 0) {
+    const empty = document.createElement("div");
+    empty.className = "overlay-muted";
+    empty.textContent = "Sin brigadas registradas aún para este estado.";
+    respBlock.appendChild(empty);
+  } else {
+    const totalFighters = matching.reduce((s, ev) => s + (Number(ev.fighters) || 0), 0);
+    const totalCombatHa = matching.reduce(
+      (s, ev) =>
+        s +
+        (ev.dailyProgress || []).reduce((dSum, d) => dSum + (Number(d.hectares) || 0), 0),
+      0
+    );
+    const latest = matching[0];
+    const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+
+    const lines = [
+      `Combatientes activos: ${totalFighters} (en ${matching.length} ${matching.length === 1 ? "evento" : "eventos"})`,
+      `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
+      `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
+      `Unidades: ${latest.units}`,
+      `Organismos: ${(latest.organisms || []).join(", ")}`,
+      `Superficie combatida: ${totalCombatHa.toFixed(1)} ha`,
+    ];
+    for (const line of lines) {
+      const div = document.createElement("div");
+      div.textContent = line;
+      respBlock.appendChild(div);
+    }
+  }
+
+  const registerBtn = document.createElement("button");
+  registerBtn.type = "button";
+  registerBtn.className = "btn-small";
+  registerBtn.style.marginTop = "0.25rem";
+  registerBtn.textContent = "Registrar nueva respuesta aquí";
+  registerBtn.addEventListener("click", () => {
+    const nameInput = document.getElementById("respEventName");
+    const stateInput = document.getElementById("respState");
+    if (nameInput) nameInput.value = `Incendio ${hotspot.zone}`;
+    if (stateInput) stateInput.value = hotspot.state;
+    document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
+  });
+  respBlock.appendChild(registerBtn);
+
+  overlayBodyEl.appendChild(respBlock);
+  mapIncidentOverlay.classList.remove("hidden");
+}

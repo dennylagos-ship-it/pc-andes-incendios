@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=5" />
+  <link rel="stylesheet" href="./styles.css?v=6" />
 </head>
 <body>
   <header class="topbar">
@@ -95,6 +95,13 @@
   <main class="workspace">
     <section class="map-panel">
       <div id="map" aria-label="Mapa de riesgo de incendios en los Andes venezolanos"></div>
+      <div id="mapIncidentOverlay" class="map-overlay hidden" role="dialog" aria-label="Resumen de respuesta del incendio">
+        <div class="map-overlay-header">
+          <strong id="overlayTitle">Resumen del Evento</strong>
+          <button id="closeOverlayBtn" type="button" class="btn-remove" aria-label="Cerrar resumen">✕</button>
+        </div>
+        <div id="overlayBody" class="map-overlay-body"></div>
+      </div>
       <div class="map-legend">
         <div><span class="dot dot-extreme"></span> Riesgo Extremo / Alto</div>
         <div><span class="dot dot-moderate"></span> Riesgo Moderado</div>
@@ -228,6 +235,6 @@
     src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
     crossorigin=""
   ></script>
-  <script src="./app.js?v=5"></script>
+  <script src="./app.js?v=6"></script>
 </body>
 </html>

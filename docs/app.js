@@ -74,6 +74,7 @@ if (HAS_LEAFLET) {
 
 const stateFilterEl = document.getElementById("stateFilter");
 const modeSelectEl = document.getElementById("modeSelect");
+const daysSelectEl = document.getElementById("daysSelect");
 const firmsKeyEl = document.getElementById("firmsKeyInput");
 const refreshBtn = document.getElementById("refreshBtn");
 const statusBanner = document.getElementById("statusBanner");
@@ -331,8 +332,8 @@ function renderMapLayers(data) {
       .addTo(stationsLayer);
   }
 
-  // Agrupar detecciones FIRMS cercanas y calcular el área geodésica real del perímetro
-  const clusters = clusterHotspots(data.hotspots, 5.5);
+  // Agrupar detecciones cercanas (<= 2.0 km) sin unir incendios distintos y sumar área real de celdas
+  const clusters = clusterHotspots(data.hotspots, 2.0);
   const hotspotClusterMap = new Map();
   let exactTotalAreaHa = 0;
 
@@ -347,9 +348,9 @@ function renderMapLayers(data) {
     const zoneColor = riskColor(maxRisk);
 
     let groupContour = null;
-    let totalClusterHa = 0;
+    const sumCellsHa = Number(group.reduce((s, g) => s + g.area_ha, 0).toFixed(1));
+    let totalClusterHa = sumCellsHa;
     if (group.length >= 3) {
-      // Margen de ~220m (semi-ancho de píxel VIIRS) para obtener área geodésica realista
       const paddedPts = [];
       for (const pt of group) {
         for (const deg of [0, 60, 120, 180, 240, 300]) {
@@ -357,7 +358,9 @@ function renderMapLayers(data) {
         }
       }
       groupContour = convexHull(paddedPts);
-      totalClusterHa = polygonAreaHectares(groupContour);
+      // Usar el menor entre el polígono geodésico y la suma de celdas para nunca inflar espacios vacíos
+      const polyHa = polygonAreaHectares(groupContour);
+      totalClusterHa = polyHa > 0 ? Math.min(sumCellsHa, polyHa) : sumCellsHa;
       const contourPoly = L.polygon(groupContour, {
         color: zoneColor,
         weight: 2.2,
@@ -367,7 +370,7 @@ function renderMapLayers(data) {
       }).addTo(hotspotsLayer);
 
       contourPoly.bindTooltip(
-        `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha (geodésico) • Riesgo ${maxRisk}`
+        `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
       );
       contourPoly.on("click", () =>
         showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
@@ -938,7 +941,7 @@ function inferState(lat, lon) {
   return "Mérida";
 }
 
-async function fetchFirmsClient(mapKey, days = 3, limit = 80) {
+async function fetchFirmsClient(mapKey, days = 1, limit = 80) {
   const sources = ["VIIRS_NOAA20_NRT", "VIIRS_NOAA21_NRT", "VIIRS_SNPP_NRT"];
   const allItems = [];
   let anySuccess = false;
@@ -1005,9 +1008,10 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
   let warning = null;
   let rawHotspots = SIMULATED_HOTSPOTS.map((h) => ({ ...h }));
 
+  const days = parseInt(daysSelectEl?.value || "1", 10);
   if ((mode === "auto" || mode === "firms") && firmsKey) {
     try {
-      rawHotspots = await fetchFirmsClient(firmsKey);
+      rawHotspots = await fetchFirmsClient(firmsKey, days, 80);
       sourceMode = "firms";
     } catch (err) {
       warning = `No se pudo consultar NASA FIRMS (${err.message}). Mostrando simulación andina.`;
@@ -1144,6 +1148,7 @@ async function loadMonitorData() {
 refreshBtn.addEventListener("click", loadMonitorData);
 stateFilterEl.addEventListener("change", loadMonitorData);
 modeSelectEl.addEventListener("change", loadMonitorData);
+daysSelectEl?.addEventListener("change", loadMonitorData);
 
 loadMonitorData();
 

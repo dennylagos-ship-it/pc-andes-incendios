@@ -30,14 +30,23 @@ if (HAS_LEAFLET) {
     }
   );
 
+  const sentinel2Layer = L.tileLayer(
+    "https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2021_3857/default/GoogleMapsCompatible/{z}/{y}/{x}.jpg",
+    {
+      maxNativeZoom: 13,
+      maxZoom: 17,
+      attribution: "© EOX Sentinel-2 Cloudless (10m)",
+    }
+  );
+
   const gibsFallbackDate = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
 
   const nasaTrueColorLayer = L.tileLayer(
     `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${gibsFallbackDate}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
     {
       maxNativeZoom: 9,
-      maxZoom: 16,
-      attribution: `© NASA GIBS VIIRS True Color (${gibsFallbackDate})`,
+      maxZoom: 14,
+      attribution: `© NASA GIBS VIIRS 375m (${gibsFallbackDate})`,
     }
   );
 
@@ -45,8 +54,9 @@ if (HAS_LEAFLET) {
     `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1/default/${gibsFallbackDate}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
     {
       maxNativeZoom: 9,
-      maxZoom: 16,
-      attribution: `© NASA GIBS VIIRS Burn Scars (${gibsFallbackDate})`,
+      maxZoom: 14,
+      opacity: 0.55,
+      attribution: `© NASA GIBS VIIRS IR 375m (${gibsFallbackDate})`,
     }
   );
 
@@ -97,9 +107,9 @@ if (HAS_LEAFLET) {
   L.control.layers(
     {
       "Topográfico (Relieve Andino)": topoLayer,
-      "Satelital Diaria (NASA VIIRS)": nasaTrueColorLayer,
-      "Cicatrices de Quema (NASA IR)": nasaBurnScarLayer,
-      "Satelital Alta Res. (Esri)": satelliteLayer,
+      "Satelital Alta Res. (Esri <1m)": satelliteLayer,
+      "Satelital Sentinel-2 (10m)": sentinel2Layer,
+      "Satelital Diaria (NASA 375m)": nasaTrueColorLayer,
       "Mapa Base (OSM)": osmLayer,
     },
     {
@@ -107,6 +117,7 @@ if (HAS_LEAFLET) {
       "Vectores de Viento": windVectorsLayer,
       "Poblados Principales": townsLayer,
       "Ríos y Quebradas (Esri)": hydroOverlayLayer,
+      "Cicatrices Quema (NASA IR)": nasaBurnScarLayer,
       "Estaciones Clima": stationsLayer,
       "Áreas Protegidas (Geocercas)": protectedLayer,
     },

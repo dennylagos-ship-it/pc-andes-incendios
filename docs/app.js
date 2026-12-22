@@ -30,23 +30,45 @@ if (HAS_LEAFLET) {
     }
   );
 
+  const gibsFallbackDate = new Date(Date.now() - 24 * 3600 * 1000).toISOString().slice(0, 10);
+
   const nasaTrueColorLayer = L.tileLayer(
-    "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+    `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${gibsFallbackDate}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
     {
       maxNativeZoom: 9,
       maxZoom: 16,
-      attribution: "© NASA GIBS VIIRS True Color",
+      attribution: `© NASA GIBS VIIRS True Color (${gibsFallbackDate})`,
     }
   );
 
   const nasaBurnScarLayer = L.tileLayer(
-    "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+    `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1/default/${gibsFallbackDate}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`,
     {
       maxNativeZoom: 9,
       maxZoom: 16,
-      attribution: "© NASA GIBS VIIRS Burn Scars (M11-I2-I1)",
+      attribution: `© NASA GIBS VIIRS Burn Scars (${gibsFallbackDate})`,
     }
   );
+
+  // Si la pasada diurna de hoy ya está disponible (> 3 KB), actualizar automáticamente a la fecha de hoy
+  (async () => {
+    const todayUtc = new Date().toISOString().slice(0, 10);
+    const probeUrl = `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${todayUtc}/GoogleMapsCompatible_Level9/8/121/77.jpg`;
+    try {
+      const r = await fetch(probeUrl);
+      const blob = await r.blob();
+      if (blob.size > 3500) {
+        nasaTrueColorLayer.setUrl(
+          `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/${todayUtc}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`
+        );
+        nasaBurnScarLayer.setUrl(
+          `https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1/default/${todayUtc}/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg`
+        );
+      }
+    } catch {
+      // Mantiene fecha de ayer UTC que siempre está completa
+    }
+  })();
 
   const osmLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,

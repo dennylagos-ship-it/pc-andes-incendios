@@ -3146,24 +3146,60 @@ if (gpsPerimeterInput) {
 }
 
 // ==========================================
-// HERRAMIENTA INTERACTIVA DE MEDICIÓN (DISTANCIA Y ÁREA)
+// HERRAMIENTA INTERACTIVA DE MEDICIÓN (MÚLTIPLES TRAZOS)
 // ==========================================
 const measureDistBtn = document.getElementById("measureDistBtn");
 const measureAreaBtn = document.getElementById("measureAreaBtn");
+const measureSaveBtn = document.getElementById("measureSaveBtn");
 const measureClearBtn = document.getElementById("measureClearBtn");
 const measureResultEl = document.getElementById("measureResult");
 
 let measureMode = null; // "distance" | "area" | null
 let measurePoints = [];
+let completedMeasurements = [];
 let measureLayer = HAS_LEAFLET && map ? L.layerGroup().addTo(map) : null;
 
+function calcPolylineKm(pts) {
+  let totalKm = 0;
+  for (let i = 1; i < pts.length; i++) {
+    totalKm += haversineKm(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+  }
+  return totalKm;
+}
+
+function finalizeCurrentMeasurement() {
+  if (measureMode === "distance" && measurePoints.length >= 2) {
+    const totalKm = calcPolylineKm(measurePoints);
+    completedMeasurements.push({
+      type: "distance",
+      points: [...measurePoints],
+      label: `${totalKm.toFixed(2)} km (${Math.round(totalKm * 1000)} m)`,
+    });
+    measurePoints = [];
+    return true;
+  }
+  if (measureMode === "area" && measurePoints.length >= 3) {
+    const ha = polygonAreaHectares(measurePoints);
+    completedMeasurements.push({
+      type: "area",
+      points: [...measurePoints],
+      label: `${ha.toFixed(2)} ha (${(ha / 100).toFixed(3)} km²)`,
+    });
+    measurePoints = [];
+    return true;
+  }
+  return false;
+}
+
 function setMeasureMode(mode) {
+  // Si ya había un trazo válido en curso, fijarlo automáticamente antes de cambiar o cerrar
+  finalizeCurrentMeasurement();
+
   if (measureMode === mode) {
     measureMode = null;
   } else {
     measureMode = mode;
     measurePoints = [];
-    measureLayer?.clearLayers();
     if (measureResultEl) {
       measureResultEl.textContent =
         mode === "distance"
@@ -3178,16 +3214,15 @@ function setMeasureMode(mode) {
   measureAreaBtn?.classList.toggle("active", measureMode === "area");
   const mapEl = document.getElementById("map");
   if (mapEl) mapEl.style.cursor = measureMode ? "crosshair" : "";
+  updateMeasurementDraw();
 }
 
-function updateMeasurementDraw() {
-  if (!HAS_LEAFLET || !measureLayer) return;
-  measureLayer.clearLayers();
-
-  measurePoints.forEach((pt) => {
+function drawMeasurementShape(item, isCompleted) {
+  const color = item.type === "distance" ? "#0c1e3e" : "#b45309";
+  item.points.forEach((pt) => {
     L.circleMarker(pt, {
-      radius: 4.5,
-      color: "#0c1e3e",
+      radius: isCompleted ? 3.5 : 4.5,
+      color,
       weight: 2,
       fillColor: "#fbbf24",
       fillOpacity: 1,
@@ -3195,43 +3230,72 @@ function updateMeasurementDraw() {
     }).addTo(measureLayer);
   });
 
-  if (measureMode === "distance" && measurePoints.length >= 2) {
-    L.polyline(measurePoints, {
-      color: "#0c1e3e",
+  if (item.type === "distance" && item.points.length >= 2) {
+    L.polyline(item.points, {
+      color,
       weight: 3,
-      dashArray: "6, 4",
+      dashArray: isCompleted ? undefined : "6, 4",
       interactive: false,
     }).addTo(measureLayer);
+  } else if (item.type === "area" && item.points.length >= 3) {
+    L.polygon(item.points, {
+      color,
+      weight: 2.5,
+      fillColor: "#fbbf24",
+      fillOpacity: isCompleted ? 0.2 : 0.28,
+      interactive: false,
+    }).addTo(measureLayer);
+  }
 
-    let totalKm = 0;
-    for (let i = 1; i < measurePoints.length; i++) {
-      totalKm += haversineKm(
-        measurePoints[i - 1][0],
-        measurePoints[i - 1][1],
-        measurePoints[i][0],
-        measurePoints[i][1]
-      );
-    }
-    const meters = Math.round(totalKm * 1000);
+  if (isCompleted && item.label && item.points.length >= 2) {
+    const avgLat = item.points.reduce((s, p) => s + p[0], 0) / item.points.length;
+    const avgLon = item.points.reduce((s, p) => s + p[1], 0) / item.points.length;
+    const badge = L.divIcon({
+      className: "measure-pin-label",
+      html: `<div style="background:rgba(255,255,255,0.95);color:#000000;border:2px solid ${color};border-radius:999px;padding:2px 8px;font-size:11px;font-weight:900;white-space:nowrap;box-shadow:0 2px 4px rgba(0,0,0,0.35);">${item.label}</div>`,
+      iconSize: [0, 0],
+      iconAnchor: [40, 10],
+    });
+    L.marker([avgLat, avgLon], { icon: badge, interactive: false }).addTo(measureLayer);
+  }
+}
+
+function updateMeasurementDraw() {
+  if (!HAS_LEAFLET || !measureLayer) return;
+  measureLayer.clearLayers();
+
+  for (const item of completedMeasurements) {
+    drawMeasurementShape(item, true);
+  }
+
+  if (measureMode && measurePoints.length > 0) {
+    drawMeasurementShape({ type: measureMode, points: measurePoints }, false);
+  }
+
+  const canSave =
+    (measureMode === "distance" && measurePoints.length >= 2) ||
+    (measureMode === "area" && measurePoints.length >= 3);
+  measureSaveBtn?.classList.toggle("hidden", !canSave);
+  measureClearBtn?.classList.toggle(
+    "hidden",
+    !measureMode && completedMeasurements.length === 0 && measurePoints.length === 0
+  );
+
+  if (measureMode === "distance" && measurePoints.length >= 2) {
+    const totalKm = calcPolylineKm(measurePoints);
     if (measureResultEl) {
-      measureResultEl.textContent = `Distancia: ${totalKm.toFixed(2)} km (${meters} m)`;
+      measureResultEl.textContent = `Actual: ${totalKm.toFixed(2)} km (${Math.round(totalKm * 1000)} m) • Fijas: ${completedMeasurements.length}`;
       measureResultEl.classList.remove("hidden");
     }
   } else if (measureMode === "area" && measurePoints.length >= 3) {
-    L.polygon(measurePoints, {
-      color: "#0c1e3e",
-      weight: 2.5,
-      fillColor: "#fbbf24",
-      fillOpacity: 0.25,
-      interactive: false,
-    }).addTo(measureLayer);
-
     const ha = polygonAreaHectares(measurePoints);
-    const km2 = (ha / 100).toFixed(3);
     if (measureResultEl) {
-      measureResultEl.textContent = `Área: ${ha.toFixed(2)} ha (${km2} km²)`;
+      measureResultEl.textContent = `Actual: ${ha.toFixed(2)} ha (${(ha / 100).toFixed(3)} km²) • Fijas: ${completedMeasurements.length}`;
       measureResultEl.classList.remove("hidden");
     }
+  } else if (completedMeasurements.length > 0 && !measureMode && measureResultEl) {
+    measureResultEl.textContent = `${completedMeasurements.length} mediciones en mapa`;
+    measureResultEl.classList.remove("hidden");
   }
 }
 
@@ -3245,12 +3309,22 @@ if (HAS_LEAFLET && map) {
 
 measureDistBtn?.addEventListener("click", () => setMeasureMode("distance"));
 measureAreaBtn?.addEventListener("click", () => setMeasureMode("area"));
+measureSaveBtn?.addEventListener("click", () => {
+  if (finalizeCurrentMeasurement()) {
+    if (measureResultEl) {
+      measureResultEl.textContent = `Trazo fijado (${completedMeasurements.length}). Haz clic para iniciar otro...`;
+    }
+    updateMeasurementDraw();
+  }
+});
 measureClearBtn?.addEventListener("click", () => {
   measureMode = null;
   measurePoints = [];
+  completedMeasurements = [];
   measureLayer?.clearLayers();
   measureDistBtn?.classList.remove("active");
   measureAreaBtn?.classList.remove("active");
+  measureSaveBtn?.classList.add("hidden");
   measureClearBtn?.classList.add("hidden");
   measureResultEl?.classList.add("hidden");
   const mapEl = document.getElementById("map");

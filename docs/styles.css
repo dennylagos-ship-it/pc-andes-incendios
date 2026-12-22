@@ -197,6 +197,35 @@ body {
   gap: 0.3rem;
 }
 
+.measure-toolbar {
+  position: absolute;
+  top: 12px;
+  left: 54px;
+  z-index: 540;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  background: rgba(11, 17, 26, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.35rem 0.5rem;
+}
+
+.measure-toolbar .btn-small.active {
+  background: var(--accent);
+  color: #0b111a;
+  font-weight: 700;
+  border-color: var(--accent);
+}
+
+.measure-result {
+  font-size: 0.76rem;
+  font-weight: 700;
+  color: #fde68a;
+  padding: 0 0.35rem;
+}
+
 .map-overlay {
   position: absolute;
   bottom: 12px;

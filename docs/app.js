@@ -751,6 +751,11 @@ function haversineKm(lat1, lon1, lat2, lon2) {
 const MAIN_TOWNS = [
   { name: "San Cristóbal", state: "Táchira", lat: 7.7669, lon: -72.225 },
   { name: "Táriba", state: "Táchira", lat: 7.8172, lon: -72.2247 },
+  { name: "Palmira", state: "Táchira", lat: 7.855, lon: -72.225 },
+  { name: "Cordero", state: "Táchira", lat: 7.8833, lon: -72.1833 },
+  { name: "Lobatera", state: "Táchira", lat: 7.9269, lon: -72.2442 },
+  { name: "Michelena", state: "Táchira", lat: 7.9511, lon: -72.2419 },
+  { name: "Capacho", state: "Táchira", lat: 7.8261, lon: -72.3094 },
   { name: "Rubio", state: "Táchira", lat: 7.7014, lon: -72.3558 },
   { name: "San Antonio del Táchira", state: "Táchira", lat: 7.8144, lon: -72.4431 },
   { name: "Ureña", state: "Táchira", lat: 7.9167, lon: -72.4417 },
@@ -3139,3 +3144,115 @@ if (gpsPerimeterInput) {
     }
   });
 }
+
+// ==========================================
+// HERRAMIENTA INTERACTIVA DE MEDICIÓN (DISTANCIA Y ÁREA)
+// ==========================================
+const measureDistBtn = document.getElementById("measureDistBtn");
+const measureAreaBtn = document.getElementById("measureAreaBtn");
+const measureClearBtn = document.getElementById("measureClearBtn");
+const measureResultEl = document.getElementById("measureResult");
+
+let measureMode = null; // "distance" | "area" | null
+let measurePoints = [];
+let measureLayer = HAS_LEAFLET && map ? L.layerGroup().addTo(map) : null;
+
+function setMeasureMode(mode) {
+  if (measureMode === mode) {
+    measureMode = null;
+  } else {
+    measureMode = mode;
+    measurePoints = [];
+    measureLayer?.clearLayers();
+    if (measureResultEl) {
+      measureResultEl.textContent =
+        mode === "distance"
+          ? "Haz clic en el mapa para medir distancia..."
+          : "Haz clic en 3+ puntos para medir área...";
+      measureResultEl.classList.remove("hidden");
+    }
+    measureClearBtn?.classList.remove("hidden");
+  }
+
+  measureDistBtn?.classList.toggle("active", measureMode === "distance");
+  measureAreaBtn?.classList.toggle("active", measureMode === "area");
+  const mapEl = document.getElementById("map");
+  if (mapEl) mapEl.style.cursor = measureMode ? "crosshair" : "";
+}
+
+function updateMeasurementDraw() {
+  if (!HAS_LEAFLET || !measureLayer) return;
+  measureLayer.clearLayers();
+
+  measurePoints.forEach((pt) => {
+    L.circleMarker(pt, {
+      radius: 4.5,
+      color: "#0c1e3e",
+      weight: 2,
+      fillColor: "#fbbf24",
+      fillOpacity: 1,
+      interactive: false,
+    }).addTo(measureLayer);
+  });
+
+  if (measureMode === "distance" && measurePoints.length >= 2) {
+    L.polyline(measurePoints, {
+      color: "#0c1e3e",
+      weight: 3,
+      dashArray: "6, 4",
+      interactive: false,
+    }).addTo(measureLayer);
+
+    let totalKm = 0;
+    for (let i = 1; i < measurePoints.length; i++) {
+      totalKm += haversineKm(
+        measurePoints[i - 1][0],
+        measurePoints[i - 1][1],
+        measurePoints[i][0],
+        measurePoints[i][1]
+      );
+    }
+    const meters = Math.round(totalKm * 1000);
+    if (measureResultEl) {
+      measureResultEl.textContent = `Distancia: ${totalKm.toFixed(2)} km (${meters} m)`;
+      measureResultEl.classList.remove("hidden");
+    }
+  } else if (measureMode === "area" && measurePoints.length >= 3) {
+    L.polygon(measurePoints, {
+      color: "#0c1e3e",
+      weight: 2.5,
+      fillColor: "#fbbf24",
+      fillOpacity: 0.25,
+      interactive: false,
+    }).addTo(measureLayer);
+
+    const ha = polygonAreaHectares(measurePoints);
+    const km2 = (ha / 100).toFixed(3);
+    if (measureResultEl) {
+      measureResultEl.textContent = `Área: ${ha.toFixed(2)} ha (${km2} km²)`;
+      measureResultEl.classList.remove("hidden");
+    }
+  }
+}
+
+if (HAS_LEAFLET && map) {
+  map.on("click", (e) => {
+    if (!measureMode) return;
+    measurePoints.push([e.latlng.lat, e.latlng.lng]);
+    updateMeasurementDraw();
+  });
+}
+
+measureDistBtn?.addEventListener("click", () => setMeasureMode("distance"));
+measureAreaBtn?.addEventListener("click", () => setMeasureMode("area"));
+measureClearBtn?.addEventListener("click", () => {
+  measureMode = null;
+  measurePoints = [];
+  measureLayer?.clearLayers();
+  measureDistBtn?.classList.remove("active");
+  measureAreaBtn?.classList.remove("active");
+  measureClearBtn?.classList.add("hidden");
+  measureResultEl?.classList.add("hidden");
+  const mapEl = document.getElementById("map");
+  if (mapEl) mapEl.style.cursor = "";
+});

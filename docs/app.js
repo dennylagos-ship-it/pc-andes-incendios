@@ -756,7 +756,9 @@ const MAIN_TOWNS = [
   { name: "Ureña", state: "Táchira", lat: 7.9167, lon: -72.4417 },
   { name: "San Juan de Colón", state: "Táchira", lat: 8.0319, lon: -72.2606 },
   { name: "La Fría", state: "Táchira", lat: 8.2153, lon: -72.2489 },
+  { name: "Coloncito", state: "Táchira", lat: 8.3347, lon: -72.0789 },
   { name: "La Grita", state: "Táchira", lat: 8.1333, lon: -71.9833 },
+  { name: "Seboruco", state: "Táchira", lat: 8.1467, lon: -72.0717 },
   { name: "Pregonero", state: "Táchira", lat: 8.0211, lon: -71.7636 },
   { name: "El Piñal", state: "Táchira", lat: 7.5297, lon: -71.9547 },
   { name: "Santa Ana del Táchira", state: "Táchira", lat: 7.6431, lon: -72.2756 },
@@ -838,12 +840,19 @@ async function fetchNearbyWaterways(lat, lon, radiusM = 4000) {
 }
 
 function nearestMainTowns(lat, lon, count = 3) {
-  return MAIN_TOWNS.map((town) => ({
+  const sorted = MAIN_TOWNS.map((town) => ({
     ...town,
     distance_km: Math.round(haversineKm(lat, lon, town.lat, town.lon) * 10) / 10,
-  }))
-    .sort((a, b) => a.distance_km - b.distance_km)
-    .slice(0, count);
+  })).sort((a, b) => a.distance_km - b.distance_km);
+
+  const top = sorted.slice(0, count);
+  if (count >= 1 && !top.some((t) => t.state === "Táchira")) {
+    const closestTachira = sorted.find((t) => t.state === "Táchira");
+    if (closestTachira) {
+      top[top.length - 1] = closestTachira;
+    }
+  }
+  return top;
 }
 
 function nearestMainTown(lat, lon) {

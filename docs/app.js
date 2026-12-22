@@ -30,6 +30,24 @@ if (HAS_LEAFLET) {
     }
   );
 
+  const nasaTrueColorLayer = L.tileLayer(
+    "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_TrueColor/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+    {
+      maxNativeZoom: 9,
+      maxZoom: 16,
+      attribution: "© NASA GIBS VIIRS True Color",
+    }
+  );
+
+  const nasaBurnScarLayer = L.tileLayer(
+    "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_NOAA20_CorrectedReflectance_BandsM11-I2-I1/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.jpg",
+    {
+      maxNativeZoom: 9,
+      maxZoom: 16,
+      attribution: "© NASA GIBS VIIRS Burn Scars (M11-I2-I1)",
+    }
+  );
+
   const osmLayer = L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
     maxZoom: 19,
     attribution: "© OpenStreetMap",
@@ -57,7 +75,9 @@ if (HAS_LEAFLET) {
   L.control.layers(
     {
       "Topográfico (Relieve Andino)": topoLayer,
-      "Satelital (Esri)": satelliteLayer,
+      "Satelital Diaria (NASA VIIRS)": nasaTrueColorLayer,
+      "Cicatrices de Quema (NASA IR)": nasaBurnScarLayer,
+      "Satelital Alta Res. (Esri)": satelliteLayer,
       "Mapa Base (OSM)": osmLayer,
     },
     {

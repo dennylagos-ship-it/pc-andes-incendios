@@ -3684,3 +3684,69 @@ async function exportStateActiveFiresPdf() {
 }
 
 stateReportPdfBtn?.addEventListener("click", exportStateActiveFiresPdf);
+
+// ==========================================
+// ARRASTRAR PANEL FLOTANTE DEL INCENDIO
+// ==========================================
+(function enableDraggableOverlay() {
+  if (!mapIncidentOverlay) return;
+  const header = mapIncidentOverlay.querySelector(".map-overlay-header");
+  if (!header) return;
+
+  let isDragging = false;
+  let startX = 0;
+  let startY = 0;
+  let origLeft = 0;
+  let origTop = 0;
+
+  header.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("button")) return;
+    const parent = mapIncidentOverlay.parentElement;
+    if (!parent) return;
+
+    isDragging = true;
+    const rect = mapIncidentOverlay.getBoundingClientRect();
+    const parentRect = parent.getBoundingClientRect();
+
+    origLeft = rect.left - parentRect.left;
+    origTop = rect.top - parentRect.top;
+    startX = e.clientX;
+    startY = e.clientY;
+
+    mapIncidentOverlay.style.left = `${origLeft}px`;
+    mapIncidentOverlay.style.top = `${origTop}px`;
+    mapIncidentOverlay.style.right = "auto";
+    mapIncidentOverlay.style.bottom = "auto";
+
+    header.setPointerCapture(e.pointerId);
+  });
+
+  header.addEventListener("pointermove", (e) => {
+    if (!isDragging) return;
+    const parent = mapIncidentOverlay.parentElement;
+    if (!parent) return;
+
+    const dx = e.clientX - startX;
+    const dy = e.clientY - startY;
+    const maxLeft = Math.max(0, parent.clientWidth - mapIncidentOverlay.offsetWidth);
+    const maxTop = Math.max(0, parent.clientHeight - mapIncidentOverlay.offsetHeight);
+
+    const newLeft = Math.max(0, Math.min(maxLeft, origLeft + dx));
+    const newTop = Math.max(0, Math.min(maxTop, origTop + dy));
+    mapIncidentOverlay.style.left = `${newLeft}px`;
+    mapIncidentOverlay.style.top = `${newTop}px`;
+  });
+
+  const stopDrag = (e) => {
+    if (!isDragging) return;
+    isDragging = false;
+    try {
+      header.releasePointerCapture(e.pointerId);
+    } catch {
+      // Ignorar si ya fue liberado
+    }
+  };
+
+  header.addEventListener("pointerup", stopDrag);
+  header.addEventListener("pointercancel", stopDrag);
+})();

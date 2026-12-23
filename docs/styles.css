@@ -270,6 +270,9 @@ body {
   padding-bottom: 0.4rem;
   border-bottom: 1px solid var(--border);
   font-size: 0.86rem;
+  cursor: move;
+  user-select: none;
+  touch-action: none;
 }
 
 .map-overlay-body {

@@ -2975,11 +2975,14 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
       doc.text("INAPROCET", 112, 19.6, { align: "center" });
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.1);
-      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 23.5, { align: "center" });
+      doc.text("RIF: G-20004480-2", 112, 23.0, { align: "center" });
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.2);
+      doc.text("DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 26.6, { align: "center" });
 
       doc.setDrawColor(249, 115, 22);
       doc.setLineWidth(0.7);
-      doc.line(12, 27.5, 198, 27.5);
+      doc.line(12, 29.5, 198, 29.5);
 
       // Pie de página oficial (formato INAPROCET)
       doc.setDrawColor(200, 210, 225);
@@ -3509,10 +3512,13 @@ async function exportStateActiveFiresPdf() {
       doc.text("INAPROCET", 112, 19.6, { align: "center" });
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.1);
-      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 23.5, { align: "center" });
+      doc.text("RIF: G-20004480-2", 112, 23.0, { align: "center" });
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.2);
+      doc.text("DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 26.6, { align: "center" });
       doc.setDrawColor(249, 115, 22);
       doc.setLineWidth(0.7);
-      doc.line(12, 27.5, 198, 27.5);
+      doc.line(12, 29.5, 198, 29.5);
 
       doc.setDrawColor(200, 210, 225);
       doc.setLineWidth(0.35);

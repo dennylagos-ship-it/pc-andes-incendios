@@ -2733,9 +2733,13 @@ async function loadImageAsDataUrl(src, format = "PNG") {
 }
 
 async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, dateLabel, areaHa, logoImg) {
+  // Doble resolución (1280x760) + zoom+1 en tiles para máxima nitidez en el PDF (~240 DPI)
+  const logicalW = 640;
+  const logicalH = 380;
+  const scale = 2;
   const canvas = document.createElement("canvas");
-  canvas.width = 640;
-  canvas.height = 380;
+  canvas.width = logicalW * scale;
+  canvas.height = logicalH * scale;
   const ctx = canvas.getContext("2d");
 
   ctx.fillStyle = "#131c29";
@@ -2764,10 +2768,10 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
   const lats = contour.map((p) => p[0]);
   const lons = contour.map((p) => p[1]);
   const span = Math.max(Math.max(...lats) - Math.min(...lats), Math.max(...lons) - Math.min(...lons), 0.01);
-  let zoom = 11;
-  if (span > 0.16) zoom = 9;
-  else if (span > 0.08) zoom = 10;
-  else if (span > 0.04) zoom = 10;
+  // Al duplicar los píxeles del canvas (scale=2), usar zoom+1 mantiene exactamente la misma vista amplia pero con tiles 2x más nítidos
+  let zoom = 12;
+  if (span > 0.16) zoom = 10;
+  else if (span > 0.04) zoom = 11;
 
   const worldSize = 256 * Math.pow(2, zoom);
   const latLonToWorldPx = (lat, lon) => {
@@ -2805,7 +2809,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     if (t.img) ctx.drawImage(t.img, t.dx, t.dy, 256, 256);
   }
 
-  ctx.fillStyle = "rgba(11, 17, 26, 0.08)";
+  ctx.fillStyle = "rgba(11, 17, 26, 0.06)";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
 
   // Dibujar contorno del día
@@ -2821,7 +2825,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
   ctx.fillStyle = "rgba(239, 68, 68, 0.24)";
   ctx.fill();
   ctx.strokeStyle = "#ef4444";
-  ctx.lineWidth = 3;
+  ctx.lineWidth = 4.5;
   ctx.stroke();
 
   // Dibujar líneas hacia las 3 ciudades cercanas con círculo numérico discreto en la ciudad (sin tapar focos)
@@ -2835,22 +2839,22 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     const tyP = tyW - originWy;
 
     ctx.strokeStyle = "#0c1e3e";
-    ctx.lineWidth = idx === 0 ? 2.2 : 1.5;
-    ctx.setLineDash([5, 5]);
+    ctx.lineWidth = idx === 0 ? 3.5 : 2.5;
+    ctx.setLineDash([10, 8]);
     ctx.beginPath();
     ctx.moveTo(hxP, hyP);
     ctx.lineTo(txP, tyP);
     ctx.stroke();
     ctx.setLineDash([]);
 
-    if (txP >= 10 && txP <= canvas.width - 10 && tyP >= 40 && tyP <= canvas.height - 34) {
+    if (txP >= 20 && txP <= canvas.width - 20 && tyP >= 76 && tyP <= canvas.height - 64) {
       ctx.fillStyle = "#0c1e3e";
       ctx.beginPath();
-      ctx.arc(txP, tyP, 8, 0, Math.PI * 2);
+      ctx.arc(txP, tyP, 15, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 10px system-ui, sans-serif";
-      ctx.fillText(String(idx + 1), txP - 3, tyP + 3.5);
+      ctx.font = "bold 18px system-ui, sans-serif";
+      ctx.fillText(String(idx + 1), txP - 5, tyP + 6);
     }
   });
 
@@ -2859,7 +2863,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     const [wx, wy] = latLonToWorldPx(pt.lat, pt.lon);
     ctx.fillStyle = "#ffffff";
     ctx.beginPath();
-    ctx.arc(wx - originWx, wy - originWy, 3.5, 0, Math.PI * 2);
+    ctx.arc(wx - originWx, wy - originWy, 6, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -2868,28 +2872,28 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     ctx.save();
     ctx.globalAlpha = 0.14;
     ctx.beginPath();
-    ctx.arc(canvas.width - 52, canvas.height - 52, 34, 0, Math.PI * 2);
+    ctx.arc(canvas.width - 96, canvas.height - 104, 62, 0, Math.PI * 2);
     ctx.closePath();
     ctx.clip();
-    ctx.drawImage(logoImg, canvas.width - 86, canvas.height - 86, 68, 68);
+    ctx.drawImage(logoImg, canvas.width - 158, canvas.height - 166, 124, 124);
     ctx.restore();
   }
 
   // Barra superior de fecha/área y barra inferior fuera del mapa con las 3 distancias
-  ctx.fillStyle = "rgba(11, 17, 26, 0.86)";
-  ctx.fillRect(0, 0, canvas.width, 32);
+  ctx.fillStyle = "rgba(11, 17, 26, 0.88)";
+  ctx.fillRect(0, 0, canvas.width, 60);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 13.5px system-ui, sans-serif";
-  ctx.fillText(`Imagen Satelital: ${dateLabel}  •  ${dayPoints.length} focos  •  ~${areaHa} ha`, 12, 21);
+  ctx.font = "bold 25px system-ui, sans-serif";
+  ctx.fillText(`Imagen Satelital: ${dateLabel}  •  ${dayPoints.length} focos  •  ~${areaHa} ha`, 22, 39);
 
   const bottomDistText = pdfTopTowns.map((t, i) => `${i + 1}. ${t.name}: ${t.distance_km} km`).join("   •   ");
-  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-  ctx.fillRect(0, canvas.height - 26, canvas.width, 26);
+  ctx.fillStyle = "rgba(255, 255, 255, 0.95)";
+  ctx.fillRect(0, canvas.height - 50, canvas.width, 50);
   ctx.fillStyle = "#0c1e3e";
-  ctx.font = "bold 12px system-ui, sans-serif";
-  ctx.fillText(bottomDistText, 12, canvas.height - 8);
+  ctx.font = "bold 22px system-ui, sans-serif";
+  ctx.fillText(bottomDistText, 22, canvas.height - 16);
 
-  return canvas.toDataURL("image/jpeg", 0.9);
+  return canvas.toDataURL("image/jpeg", 0.97);
 }
 
 async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {

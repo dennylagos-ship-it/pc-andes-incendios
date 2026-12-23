@@ -2958,28 +2958,30 @@ async function exportIncidentHistoryPdf(hotspot, matchingEvents, triggerBtn) {
     const logoImg = pcLogo.img;
 
     const drawOfficialHeaderAndFooter = () => {
-      // Encabezado oficial blanco con logos institucionales (formato INAPROCET)
+      // Encabezado oficial blanco con logos institucionales (formato INAPROCET sin solapamiento)
       if (gobLogo.dataUrl) {
-        const gH = 11;
-        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 42;
-        doc.addImage(gobLogo.dataUrl, "PNG", 12, 6, Math.min(gW, 52), gH);
+        const gH = 9.5;
+        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 36;
+        doc.addImage(gobLogo.dataUrl, "PNG", 12, 7, Math.min(gW, 38), gH);
       }
       if (pcLogo.dataUrl) {
-        const pH = 19;
-        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 17;
-        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5, pW, pH);
+        const pH = 18;
+        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 16;
+        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5.5, pW, pH);
       }
 
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.2);
-      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 105, 8.5, { align: "center" });
-      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 105, 12.5, { align: "center" });
-      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 105, 16.5, { align: "center" });
-      doc.text("INAPROCET", 105, 20.5, { align: "center" });
-      doc.setFont("helvetica", "normal");
       doc.setFontSize(7.6);
-      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 105, 24.5, { align: "center" });
+      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 112, 8.5, { align: "center" });
+      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 112, 12.2, { align: "center" });
+      doc.setFontSize(7.1);
+      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 112, 15.9, { align: "center" });
+      doc.setFontSize(7.6);
+      doc.text("INAPROCET", 112, 19.6, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.1);
+      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 23.5, { align: "center" });
 
       doc.setDrawColor(249, 115, 22);
       doc.setLineWidth(0.7);
@@ -3493,25 +3495,27 @@ async function exportStateActiveFiresPdf() {
 
     const drawHeaderFooter = () => {
       if (gobLogo.dataUrl) {
-        const gH = 11;
-        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 42;
-        doc.addImage(gobLogo.dataUrl, "PNG", 12, 6, Math.min(gW, 52), gH);
+        const gH = 9.5;
+        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 36;
+        doc.addImage(gobLogo.dataUrl, "PNG", 12, 7, Math.min(gW, 38), gH);
       }
       if (pcLogo.dataUrl) {
-        const pH = 19;
-        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 17;
-        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5, pW, pH);
+        const pH = 18;
+        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 16;
+        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5.5, pW, pH);
       }
       doc.setTextColor(15, 23, 42);
       doc.setFont("helvetica", "bold");
-      doc.setFontSize(8.2);
-      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 105, 8.5, { align: "center" });
-      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 105, 12.5, { align: "center" });
-      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 105, 16.5, { align: "center" });
-      doc.text("INAPROCET", 105, 20.5, { align: "center" });
-      doc.setFont("helvetica", "normal");
       doc.setFontSize(7.6);
-      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 105, 24.5, { align: "center" });
+      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 112, 8.5, { align: "center" });
+      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 112, 12.2, { align: "center" });
+      doc.setFontSize(7.1);
+      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 112, 15.9, { align: "center" });
+      doc.setFontSize(7.6);
+      doc.text("INAPROCET", 112, 19.6, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.1);
+      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 112, 23.5, { align: "center" });
       doc.setDrawColor(249, 115, 22);
       doc.setLineWidth(0.7);
       doc.line(12, 27.5, 198, 27.5);
@@ -3542,9 +3546,10 @@ async function exportStateActiveFiresPdf() {
     let y = 36;
     doc.setTextColor(15, 23, 42);
     doc.setFont("helvetica", "bold");
-    doc.setFontSize(12.5);
-    doc.text(`REPORTE ESTADAL DE INCENDIOS ACTIVOS — ${stateLabel}`, 14, y);
-    y += 5.5;
+    doc.setFontSize(10.5);
+    const titleLines = doc.splitTextToSize(`REPORTE ESTADAL DE INCENDIOS ACTIVOS — ${stateLabel}`, 182);
+    doc.text(titleLines, 14, y);
+    y += titleLines.length * 4.8 + 1.5;
 
     const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
     const windowDays = daysSelectEl?.value || "1";

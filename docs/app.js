@@ -2217,13 +2217,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   ctx.lineWidth = 3.5;
   ctx.stroke();
 
-  // Centro del foco y líneas/etiquetas de distancia a las 3 ciudades cercanas sobre el mapa PNG
+  // Dibujar líneas punteadas hacia las 3 ciudades cercanas con marcador numérico discreto (sin tapar focos)
   const [hx, hy] = project(hotspot.lat, hotspot.lon);
   const reportTopTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
   reportTopTowns.forEach((town, idx) => {
     const [tx, ty] = project(town.lat, town.lon);
     ctx.strokeStyle = "#0c1e3e";
-    ctx.lineWidth = idx === 0 ? 2.4 : 1.7;
+    ctx.lineWidth = idx === 0 ? 2.2 : 1.6;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
     ctx.moveTo(hx, hy);
@@ -2231,29 +2231,15 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     ctx.stroke();
     ctx.setLineDash([]);
 
-    // Punto de la ciudad si cae dentro del recuadro
-    if (tx >= mapX + 6 && tx <= mapX + mapW - 6 && ty >= mapY + 46 && ty <= mapY + mapH - 36) {
+    if (tx >= mapX + 10 && tx <= mapX + mapW - 10 && ty >= mapY + 48 && ty <= mapY + mapH - 40) {
       ctx.fillStyle = "#0c1e3e";
       ctx.beginPath();
-      ctx.arc(tx, ty, 4, 0, Math.PI * 2);
+      ctx.arc(tx, ty, 8, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.fillText(String(idx + 1), tx - 3, ty + 3.5);
     }
-
-    // Ubicar etiqueta dentro del recuadro del mapa (en punto medio recortado)
-    const rawMx = (hx + tx) / 2;
-    const rawMy = (hy + ty) / 2;
-    const lx = Math.max(mapX + 12, Math.min(mapX + mapW - 175, rawMx - 65));
-    const ly = Math.max(mapY + 52 + idx * 24, Math.min(mapY + mapH - 42, rawMy));
-    const labelStr = `${idx + 1}. ${town.name}: ${town.distance_km} km`;
-    ctx.font = "bold 11.5px system-ui, sans-serif";
-    const tw = ctx.measureText(labelStr).width + 14;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-    ctx.strokeStyle = "#0c1e3e";
-    ctx.lineWidth = 1.5;
-    ctx.fillRect(lx, ly - 13, tw, 19);
-    ctx.strokeRect(lx, ly - 13, tw, 19);
-    ctx.fillStyle = "#000000";
-    ctx.fillText(labelStr, lx + 7, ly);
   });
 
   // Centro del foco y vector de viento
@@ -2838,7 +2824,7 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
   ctx.lineWidth = 3;
   ctx.stroke();
 
-  // Dibujar líneas y etiquetas de las 3 ciudades cercanas sobre la imagen del PDF
+  // Dibujar líneas hacia las 3 ciudades cercanas con círculo numérico discreto en la ciudad (sin tapar focos)
   const pdfTopTowns = nearestMainTowns(centerLat, centerLon, 3);
   pdfTopTowns.forEach((town, idx) => {
     const [cxW, cyW] = latLonToWorldPx(centerLat, centerLon);
@@ -2857,18 +2843,15 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     ctx.stroke();
     ctx.setLineDash([]);
 
-    const lx = Math.max(10, Math.min(canvas.width - 185, (hxP + txP) / 2 - 60));
-    const ly = Math.max(46 + idx * 22, Math.min(canvas.height - 16, (hyP + tyP) / 2));
-    const labelStr = `${idx + 1}. ${town.name}: ${town.distance_km} km`;
-    ctx.font = "bold 11px system-ui, sans-serif";
-    const tw = ctx.measureText(labelStr).width + 12;
-    ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
-    ctx.strokeStyle = "#0c1e3e";
-    ctx.lineWidth = 1.4;
-    ctx.fillRect(lx, ly - 12, tw, 18);
-    ctx.strokeRect(lx, ly - 12, tw, 18);
-    ctx.fillStyle = "#000000";
-    ctx.fillText(labelStr, lx + 6, ly);
+    if (txP >= 10 && txP <= canvas.width - 10 && tyP >= 40 && tyP <= canvas.height - 34) {
+      ctx.fillStyle = "#0c1e3e";
+      ctx.beginPath();
+      ctx.arc(txP, tyP, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = "bold 10px system-ui, sans-serif";
+      ctx.fillText(String(idx + 1), txP - 3, tyP + 3.5);
+    }
   });
 
   // Puntos FIRMS del día
@@ -2892,12 +2875,19 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     ctx.restore();
   }
 
-  // Barra de fecha y área
-  ctx.fillStyle = "rgba(11, 17, 26, 0.82)";
-  ctx.fillRect(0, 0, canvas.width, 34);
+  // Barra superior de fecha/área y barra inferior fuera del mapa con las 3 distancias
+  ctx.fillStyle = "rgba(11, 17, 26, 0.86)";
+  ctx.fillRect(0, 0, canvas.width, 32);
   ctx.fillStyle = "#ffffff";
-  ctx.font = "bold 14px system-ui, sans-serif";
-  ctx.fillText(`Imagen Satelital: ${dateLabel}  •  ${dayPoints.length} focos  •  ~${areaHa} ha`, 12, 22);
+  ctx.font = "bold 13.5px system-ui, sans-serif";
+  ctx.fillText(`Imagen Satelital: ${dateLabel}  •  ${dayPoints.length} focos  •  ~${areaHa} ha`, 12, 21);
+
+  const bottomDistText = pdfTopTowns.map((t, i) => `${i + 1}. ${t.name}: ${t.distance_km} km`).join("   •   ");
+  ctx.fillStyle = "rgba(255, 255, 255, 0.94)";
+  ctx.fillRect(0, canvas.height - 26, canvas.width, 26);
+  ctx.fillStyle = "#0c1e3e";
+  ctx.font = "bold 12px system-ui, sans-serif";
+  ctx.fillText(bottomDistText, 12, canvas.height - 8);
 
   return canvas.toDataURL("image/jpeg", 0.9);
 }

@@ -3677,6 +3677,67 @@ async function exportStateActiveFiresPdf() {
       }
     }
 
+    // Imágenes de mapa por cada incendio / jurisdicción activa
+    if (clusters.length > 0) {
+      y += 4;
+      if (y + 92 > 268) {
+        doc.addPage();
+        drawHeaderFooter();
+        y = 36;
+      }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text("MAPAS DE PERÍMETROS ACTIVOS POR JURISDICCIÓN (OPENTOPOMAP)", 14, y);
+      y += 5;
+
+      const clustersToDraw = clusters.slice(0, 12);
+      for (let idx = 0; idx < clustersToDraw.length; idx++) {
+        const group = clustersToDraw[idx];
+        const rep = group[0];
+        const town = rep.nearest_town || nearestMainTown(rep.lat, rep.lon);
+        const basin = inferAndeanBasin(rep.lat, rep.lon);
+        const areaHa = Number(group.reduce((acc, g) => acc + g.area_ha, 0).toFixed(1));
+        const maxRisk = group.some((g) => g.risk.level === "Extremo")
+          ? "Extremo"
+          : group.some((g) => g.risk.level === "Alto")
+          ? "Alto"
+          : group.some((g) => g.risk.level === "Moderado")
+          ? "Moderado"
+          : "Bajo";
+        const dateLabel = rep.acq_date || new Date().toISOString().slice(0, 10);
+
+        const imgData = await renderSatelliteSnapshotDataUrl(
+          group,
+          rep.lat,
+          rep.lon,
+          dateLabel,
+          areaHa,
+          pcLogo.img
+        );
+
+        if (y + 84 > 268) {
+          doc.addPage();
+          drawHeaderFooter();
+          y = 36;
+        }
+        doc.addImage(imgData, "JPEG", 14, y, 134, 79);
+        doc.setFont("helvetica", "bold");
+        doc.setFontSize(8.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`Incendio #${idx + 1} — ${rep.state}`, 152, y + 8);
+        doc.setFont("helvetica", "normal");
+        doc.setFontSize(7.8);
+        doc.setTextColor(55, 65, 81);
+        doc.text(`Fecha: ${dateLabel}`, 152, y + 14);
+        doc.text(`Focos: ${group.length} | Área: ~${areaHa} ha`, 152, y + 19.5);
+        doc.text(`Riesgo: ${maxRisk}`, 152, y + 25);
+        doc.text(`Cerca de: ${town.name} (${town.distance_km} km)`, 152, y + 30.5, { maxWidth: 46 });
+        doc.text(`Cuenca: ${basin.name.replace("Cuenca del ", "")}`, 152, y + 39.5, { maxWidth: 46 });
+        y += 84;
+      }
+    }
+
     const slug = selectedState === "all" ? "andes" : selectedState.toLowerCase();
     const dateSlug = new Date().toISOString().slice(0, 10);
     doc.save(`reporte-estadal-${slug}-${dateSlug}.pdf`);

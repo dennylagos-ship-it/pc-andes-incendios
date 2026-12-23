@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=42" />
+  <link rel="stylesheet" href="./styles.css?v=43" />
 </head>
 <body>
   <header class="topbar">
@@ -67,6 +67,12 @@
 
       <button id="refreshBtn" type="button" class="btn-primary">
         Actualizar
+      </button>
+      <button id="stateReportPdfBtn" type="button" class="btn-secondary">
+        📄 Reporte Estadal PDF
+      </button>
+      <button id="restoreExcludedBtn" type="button" class="btn-small hidden">
+        Restaurar excluidos (0)
       </button>
       <button id="toggleSidebarBtn" type="button" class="btn-secondary">
         Ocultar Panel
@@ -338,6 +344,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin=""></script>
-  <script src="./app.js?v=42"></script>
+  <script src="./app.js?v=43"></script>
 </body>
 </html>

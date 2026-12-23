@@ -426,7 +426,7 @@ function renderMapLayers(data) {
         `Zona FIRMS (${group[0].state}): ${group.length} detecciones • ~${totalClusterHa} ha • Riesgo ${maxRisk}`
       );
       contourPoly.on("click", () =>
-        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
+        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour, group.map((g) => g.id))
       );
     } else if (group.length === 2) {
       const paddedPts = [];
@@ -445,7 +445,7 @@ function renderMapLayers(data) {
         fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
       contourPoly.on("click", () =>
-        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour)
+        showMapIncidentOverlay(group[0], totalClusterHa, group.length, groupContour, group.map((g) => g.id))
       );
     } else {
       // Foco aislado: contorno proporcional al área estimada por FRP
@@ -465,7 +465,7 @@ function renderMapLayers(data) {
         fillColor: zoneColor,
         fillOpacity: 0.1,
       }).addTo(hotspotsLayer);
-      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, groupContour));
+      cellPoly.on("click", () => showMapIncidentOverlay(pt, pt.area_ha, 1, groupContour, [pt.id]));
     }
 
     exactTotalAreaHa += totalClusterHa;
@@ -474,12 +474,16 @@ function renderMapLayers(data) {
         areaHa: totalClusterHa,
         count: group.length,
         contour: groupContour,
+        ids: group.map((g) => g.id),
       });
     }
   }
   const kpiAreaEl = document.getElementById("kpiArea");
-  if (kpiAreaEl && data.hotspots.length > 0) {
+  if (kpiAreaEl) {
     kpiAreaEl.textContent = `${exactTotalAreaHa.toFixed(1)} ha`;
+  }
+  if (lastMonitorData?.summary) {
+    lastMonitorData.summary.total_affected_ha = Number(exactTotalAreaHa.toFixed(1));
   }
 
   data.hotspots.forEach((h, idx) => {
@@ -488,6 +492,7 @@ function renderMapLayers(data) {
       areaHa: h.area_ha,
       count: 1,
       contour: null,
+      ids: [h.id],
     };
 
     // Punto exacto de detección FIRMS dentro del contorno de la zona
@@ -499,7 +504,7 @@ function renderMapLayers(data) {
     });
     const marker = L.marker([h.lat, h.lon], { icon: fireIcon }).addTo(hotspotsLayer);
     marker.on("click", () =>
-      showMapIncidentOverlay(h, clusterInfo.areaHa, clusterInfo.count, clusterInfo.contour)
+      showMapIncidentOverlay(h, clusterInfo.areaHa, clusterInfo.count, clusterInfo.contour, clusterInfo.ids)
     );
 
     if (h.risk.level === "Extremo" || h.risk.level === "Alto" || idx < 15) {
@@ -983,8 +988,42 @@ async function fetchOpenMeteoClient(lat, lon) {
   }
 }
 
+let excludedHotspotIds = new Set();
+let lastMonitorData = null;
+
+function isInsideColombiaBorder(lat, lon) {
+  // Frontera aproximada Táchira (Venezuela) / Norte de Santander (Colombia)
+  // Al oeste de esta polilínea fronteriza pertenece a Colombia (Cúcuta, Villa del Rosario, Puerto Santander, Chinácota, Pamplona)
+  const borderCurve = [
+    [7.30, -72.38],
+    [7.45, -72.43],
+    [7.60, -72.45],
+    [7.78, -72.455],
+    [7.85, -72.445],
+    [7.93, -72.45],
+    [8.08, -72.42],
+    [8.24, -72.39],
+    [8.38, -72.38],
+    [8.65, -72.48],
+    [9.20, -72.55],
+  ];
+  if (lat <= borderCurve[0][0]) return lon < borderCurve[0][1];
+  if (lat >= borderCurve[borderCurve.length - 1][0]) return lon < borderCurve[borderCurve.length - 1][1];
+  for (let i = 0; i < borderCurve.length - 1; i++) {
+    const [lat1, lon1] = borderCurve[i];
+    const [lat2, lon2] = borderCurve[i + 1];
+    if (lat >= lat1 && lat <= lat2) {
+      const t = (lat - lat1) / (lat2 - lat1 || 1);
+      const borderLon = lon1 + t * (lon2 - lon1);
+      return lon < borderLon;
+    }
+  }
+  return false;
+}
+
 function inferState(lat, lon) {
-  // Delimitación más precisa de la Zona Andina (Táchira, Mérida, Trujillo) vs piedemonte/llanos
+  if (isInsideColombiaBorder(lat, lon)) return "Colombia (Norte de Santander)";
+  // Delimitación de la Zona Andina (Táchira, Mérida, Trujillo) vs piedemonte/llanos
   if (lat < 8.15 && lon <= -71.45) return "Táchira";
   if (lat < 8.15 && lon > -71.45) return "Barinas / Apure";
   if (lat >= 8.15 && lat <= 9.05 && lon <= -71.85) return "Zulia / Sur del Lago";
@@ -1076,11 +1115,12 @@ async function buildStaticMonitorData(mode, firmsKey, stateFilter) {
   if (stateFilter !== "all") {
     rawHotspots = rawHotspots.filter((h) => h.state.toLowerCase().includes(stateFilter.toLowerCase()));
   } else {
-    // Por defecto mostrar focos de los 3 estados andinos (Táchira, Mérida, Trujillo)
+    // Por defecto mostrar focos de los 3 estados andinos (Táchira, Mérida, Trujillo), excluyendo Colombia
     rawHotspots = rawHotspots.filter((h) =>
       ["Táchira", "Mérida", "Trujillo"].some((s) => h.state.includes(s))
     );
   }
+  rawHotspots = rawHotspots.filter((h) => !excludedHotspotIds.has(h.id));
 
   const enrichedHotspots = await Promise.all(
     rawHotspots.map(async (h) => {
@@ -1186,6 +1226,7 @@ async function loadMonitorData() {
       statusBanner.classList.add("hidden");
     }
 
+    lastMonitorData = data;
     renderKPIs(data);
     renderMapLayers(data);
     renderSideLists(data);
@@ -1749,7 +1790,7 @@ if (closeOverlayBtn && mapIncidentOverlay) {
   });
 }
 
-async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null) {
+async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints = null, clusterIds = null) {
   if (!mapIncidentOverlay || !overlayTitleEl || !overlayBodyEl) return;
 
   const basinInfo = inferAndeanBasin(hotspot.lat, hotspot.lon);
@@ -1923,7 +1964,25 @@ async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints
     document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
   });
 
-  actionsRow.append(downloadBtn, whatsappBtn, pdfBtn, registerBtn);
+  const excludeBtn = document.createElement("button");
+  excludeBtn.type = "button";
+  excludeBtn.className = "btn-remove";
+  excludeBtn.textContent = "Excluir (Fuera de área)";
+  excludeBtn.addEventListener("click", () => {
+    const idsToExclude = Array.isArray(clusterIds) && clusterIds.length > 0 ? clusterIds : [hotspot.id];
+    idsToExclude.forEach((id) => excludedHotspotIds.add(id));
+    mapIncidentOverlay.classList.add("hidden");
+    distanceLineLayer?.clearLayers();
+    nearbyWaterwaysLayer?.clearLayers();
+    const restoreBtn = document.getElementById("restoreExcludedBtn");
+    if (restoreBtn) {
+      restoreBtn.textContent = `Restaurar excluidos (${excludedHotspotIds.size})`;
+      restoreBtn.classList.remove("hidden");
+    }
+    loadMonitorData();
+  });
+
+  actionsRow.append(downloadBtn, whatsappBtn, pdfBtn, registerBtn, excludeBtn);
   respBlock.appendChild(actionsRow);
 
   overlayBodyEl.appendChild(respBlock);
@@ -3388,3 +3447,240 @@ measureClearBtn?.addEventListener("click", () => {
   const mapEl = document.getElementById("map");
   if (mapEl) mapEl.style.cursor = "";
 });
+
+// ==========================================
+// RESTAURAR EXCLUIDOS Y REPORTE ESTADAL PDF
+// ==========================================
+const restoreExcludedBtn = document.getElementById("restoreExcludedBtn");
+const stateReportPdfBtn = document.getElementById("stateReportPdfBtn");
+
+restoreExcludedBtn?.addEventListener("click", () => {
+  excludedHotspotIds.clear();
+  restoreExcludedBtn.classList.add("hidden");
+  loadMonitorData();
+});
+
+async function exportStateActiveFiresPdf() {
+  if (!window.jspdf || !window.jspdf.jsPDF) {
+    alert("La librería PDF aún está cargando. Intenta de nuevo en unos segundos.");
+    return;
+  }
+  if (!lastMonitorData) {
+    alert("Espera a que terminen de cargar los datos del monitor.");
+    return;
+  }
+
+  const origText = stateReportPdfBtn ? stateReportPdfBtn.textContent : "";
+  if (stateReportPdfBtn) {
+    stateReportPdfBtn.disabled = true;
+    stateReportPdfBtn.textContent = "Generando PDF...";
+  }
+
+  try {
+    const selectedState = stateFilterEl?.value || "all";
+    const stateLabel = selectedState === "all" ? "ZONA ANDINA (TÁCHIRA, MÉRIDA Y TRUJILLO)" : `ESTADO ${selectedState.toUpperCase()}`;
+    const hotspots = lastMonitorData.hotspots || [];
+    const clusters = clusterHotspots(hotspots, 2.0);
+
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: "portrait", unit: "mm", format: "a4" });
+    const [gobLogo, pcLogo, foot1, foot2] = await Promise.all([
+      loadImageAsDataUrl("./assets/header-logo-1.png", "PNG"),
+      loadImageAsDataUrl("./assets/header-logo-2.png", "PNG"),
+      loadImageAsDataUrl("./assets/footer-logo-1.png", "PNG"),
+      loadImageAsDataUrl("./assets/footer-logo-2.png", "PNG"),
+    ]);
+
+    const drawHeaderFooter = () => {
+      if (gobLogo.dataUrl) {
+        const gH = 11;
+        const gW = gobLogo.h ? (gobLogo.w / gobLogo.h) * gH : 42;
+        doc.addImage(gobLogo.dataUrl, "PNG", 12, 6, Math.min(gW, 52), gH);
+      }
+      if (pcLogo.dataUrl) {
+        const pH = 19;
+        const pW = pcLogo.h ? (pcLogo.w / pcLogo.h) * pH : 17;
+        doc.addImage(pcLogo.dataUrl, "PNG", 198 - pW, 5, pW, pH);
+      }
+      doc.setTextColor(15, 23, 42);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(8.2);
+      doc.text("REPÚBLICA BOLIVARIANA DE VENEZUELA", 105, 8.5, { align: "center" });
+      doc.text("GOBERNACIÓN DEL ESTADO TÁCHIRA", 105, 12.5, { align: "center" });
+      doc.text("INSTITUTO AUTÓNOMO DE PROTECCIÓN CIVIL DEL ESTADO TÁCHIRA", 105, 16.5, { align: "center" });
+      doc.text("INAPROCET", 105, 20.5, { align: "center" });
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(7.6);
+      doc.text("RIF: G-20004480-2  |  DEPARTAMENTO DE OPERACIONES Y COMUNICACIONES", 105, 24.5, { align: "center" });
+      doc.setDrawColor(249, 115, 22);
+      doc.setLineWidth(0.7);
+      doc.line(12, 27.5, 198, 27.5);
+
+      doc.setDrawColor(200, 210, 225);
+      doc.setLineWidth(0.35);
+      doc.line(12, 275, 198, 275);
+      if (foot1.dataUrl) {
+        const f1H = 10;
+        const f1W = foot1.h ? (foot1.w / foot1.h) * f1H : 22;
+        doc.addImage(foot1.dataUrl, "PNG", 12, 278, Math.min(f1W, 28), f1H);
+      }
+      if (foot2.dataUrl) {
+        const f2H = 10;
+        const f2W = foot2.h ? (foot2.w / foot2.h) * f2H : 22;
+        doc.addImage(foot2.dataUrl, "PNG", 198 - Math.min(f2W, 28), 278, Math.min(f2W, 28), f2H);
+      }
+      doc.setTextColor(75, 85, 99);
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(6.6);
+      doc.text("Dirección: Sector Pueblo Nuevo, frente a la Plaza Monumental de Toros, San Cristóbal, Estado Táchira.", 105, 280.5, { align: "center" });
+      doc.text("Contacto: (58-276) 5165460- 3531907. Correo: inaprocetpotencia@gmail.com – contacto@proteccionciviltachira.com", 105, 284, { align: "center" });
+      doc.text("Web: http://www.proteccionciviltachira.com  |  © 2026 Lcdo. Esp. Denny Lagos", 105, 287.5, { align: "center" });
+    };
+
+    drawHeaderFooter();
+
+    let y = 36;
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(12.5);
+    doc.text(`REPORTE ESTADAL DE INCENDIOS ACTIVOS — ${stateLabel}`, 14, y);
+    y += 5.5;
+
+    const issuedAt = new Intl.DateTimeFormat("es-VE", { dateStyle: "medium", timeStyle: "short" }).format(new Date());
+    const windowDays = daysSelectEl?.value || "1";
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.8);
+    doc.setTextColor(70, 80, 95);
+    doc.text(`Emitido: ${issuedAt}  |  Ventana satelital: últimas ${windowDays === "1" ? "24 horas" : `${windowDays} días`} (Excluye Colombia y zonas fuera de jurisdicción)`, 14, y);
+    y += 7;
+
+    // Resumen ejecutivo
+    const s = lastMonitorData.summary || {};
+    doc.setFillColor(243, 246, 250);
+    doc.rect(14, y, 182, 20, "F");
+    doc.setDrawColor(200, 210, 225);
+    doc.rect(14, y, 182, 20, "S");
+    doc.setTextColor(15, 23, 42);
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text("RESUMEN CONSOLIDADO", 18, y + 6);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(8.8);
+    doc.text(`• Incendios / Zonas activas: ${clusters.length} (${hotspots.length} detecciones VIIRS)  |  Superficie estimada: ${s.total_affected_ha ?? 0} ha`, 18, y + 11.5);
+    doc.text(`• Riesgo Alto/Extremo: ${s.high_risk_count ?? 0}  |  Temp. prom: ${s.avg_temperature_c ?? "--"} °C  |  Humedad: ${s.avg_humidity_pct ?? "--"}%  |  Viento máx: ${s.max_wind_kmh ?? "--"} km/h`, 18, y + 16.5);
+    y += 26;
+
+    // Tabla de incendios activos
+    doc.setFont("helvetica", "bold");
+    doc.setFontSize(9.5);
+    doc.text("DETALLE DE INCENDIOS ACTIVOS EN JURISDICCIÓN", 14, y);
+    y += 4;
+
+    const drawTableHead = () => {
+      doc.setFillColor(30, 41, 59);
+      doc.rect(14, y, 182, 7, "F");
+      doc.setTextColor(255, 255, 255);
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(7.8);
+      doc.text("#", 16, y + 4.8);
+      doc.text("Estado / Coord.", 23, y + 4.8);
+      doc.text("Ciudad Cercana", 62, y + 4.8);
+      doc.text("Cuenca Hidrográfica", 104, y + 4.8);
+      doc.text("Área (ha)", 152, y + 4.8);
+      doc.text("Riesgo", 174, y + 4.8);
+      y += 7;
+    };
+
+    drawTableHead();
+    doc.setFont("helvetica", "normal");
+
+    if (clusters.length === 0) {
+      doc.setTextColor(70, 80, 95);
+      doc.text("Sin incendios activos detectados en esta jurisdicción para la ventana seleccionada.", 16, y + 6);
+      y += 10;
+    } else {
+      clusters.forEach((group, idx) => {
+        if (y + 8 > 268) {
+          doc.addPage();
+          drawHeaderFooter();
+          y = 36;
+          drawTableHead();
+          doc.setFont("helvetica", "normal");
+        }
+        const rep = group[0];
+        const town = rep.nearest_town || nearestMainTown(rep.lat, rep.lon);
+        const basin = inferAndeanBasin(rep.lat, rep.lon);
+        const areaHa = Number(group.reduce((acc, g) => acc + g.area_ha, 0).toFixed(1));
+        const maxRisk = group.some((g) => g.risk.level === "Extremo")
+          ? "Extremo"
+          : group.some((g) => g.risk.level === "Alto")
+          ? "Alto"
+          : group.some((g) => g.risk.level === "Moderado")
+          ? "Moderado"
+          : "Bajo";
+
+        doc.setFillColor(idx % 2 === 0 ? 255 : 248, idx % 2 === 0 ? 255 : 250, idx % 2 === 0 ? 255 : 252);
+        doc.rect(14, y, 182, 6.5, "F");
+        doc.setTextColor(15, 23, 42);
+        doc.setFontSize(7.6);
+        doc.text(String(idx + 1), 16, y + 4.5);
+        doc.text(`${rep.state} (${rep.lat.toFixed(2)}, ${rep.lon.toFixed(2)})`, 23, y + 4.5);
+        doc.text(`${town.name} (${town.distance_km} km)`.slice(0, 24), 62, y + 4.5);
+        doc.text(basin.name.replace("Cuenca del ", "").slice(0, 26), 104, y + 4.5);
+        doc.text(`${areaHa} ha (${group.length})`, 152, y + 4.5);
+        doc.text(maxRisk, 174, y + 4.5);
+        y += 6.5;
+      });
+    }
+
+    y += 7;
+    // Despliegue de brigadas en el estado
+    const allEvents = loadResponseEvents();
+    const stateEvents =
+      selectedState === "all"
+        ? allEvents
+        : allEvents.filter((ev) => (ev.state || "").toLowerCase() === selectedState.toLowerCase());
+
+    if (stateEvents.length > 0) {
+      if (y + 24 > 268) {
+        doc.addPage();
+        drawHeaderFooter();
+        y = 36;
+      }
+      doc.setFont("helvetica", "bold");
+      doc.setFontSize(9.5);
+      doc.setTextColor(15, 23, 42);
+      doc.text("DESPLIEGUE DE PERSONAL Y UNIDADES REGISTRADAS", 14, y);
+      y += 5;
+      doc.setFont("helvetica", "normal");
+      doc.setFontSize(8.2);
+      for (const ev of stateEvents) {
+        if (y + 10 > 268) {
+          doc.addPage();
+          drawHeaderFooter();
+          y = 36;
+        }
+        const evHa = (ev.dailyProgress || []).reduce((acc, d) => acc + (Number(d.hectares) || 0), 0);
+        const hh = calcManHours(ev);
+        doc.text(
+          `• ${ev.eventName} (${ev.state}${ev.municipality ? `, Mun. ${ev.municipality}` : ""}): ${ev.fighters} comb. (${hh.toFixed(1)} h-h) | ${evHa.toFixed(1)} ha combatidas | ${ev.units}`,
+          14,
+          y,
+          { maxWidth: 182 }
+        );
+        y += 8;
+      }
+    }
+
+    const slug = selectedState === "all" ? "andes" : selectedState.toLowerCase();
+    const dateSlug = new Date().toISOString().slice(0, 10);
+    doc.save(`reporte-estadal-${slug}-${dateSlug}.pdf`);
+  } finally {
+    if (stateReportPdfBtn) {
+      stateReportPdfBtn.disabled = false;
+      stateReportPdfBtn.textContent = origText;
+    }
+  }
+}
+
+stateReportPdfBtn?.addEventListener("click", exportStateActiveFiresPdf);

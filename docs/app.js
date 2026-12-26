@@ -3999,7 +3999,12 @@ function renderFieldFiresOnMap() {
     deployBtn.type = "button";
     deployBtn.className = "btn-small";
     deployBtn.textContent = "+ Registrar despliegue";
-    deployBtn.addEventListener("click", () => {
+    deployBtn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (document.body.classList.contains("kiosk-mode")) {
+        exitKioskMode();
+      }
+      poly.closePopup();
       linkedHotspot = {
         id: fire.id,
         lat: fire.centerLat,
@@ -4013,13 +4018,25 @@ function renderFieldFiresOnMap() {
       const nameInput = document.getElementById("respEventName");
       const stateInput = document.getElementById("respState");
       const haInput = document.getElementById("respTodayHa");
+      const parishInput = document.getElementById("respParish");
       if (nameInput) nameInput.value = fire.title;
       if (stateInput) {
         stateInput.value = fire.state;
         populateMunicipalities(fire.state);
       }
       if (haInput) haInput.value = Number(fire.areaHa).toFixed(1);
-      document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
+
+      const formEl = document.getElementById("responseForm");
+      if (formEl) {
+        formEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        formEl.style.outline = "2px solid #f97316";
+        setTimeout(() => {
+          formEl.style.outline = "";
+        }, 1800);
+      }
+      setTimeout(() => {
+        parishInput?.focus();
+      }, 350);
     });
     btnRow.appendChild(deployBtn);
 

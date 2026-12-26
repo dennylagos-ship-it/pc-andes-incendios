@@ -12,6 +12,13 @@ let hydroOverlayLayer = null;
 let nearbyWaterwaysLayer = null;
 let fieldFiresLayer = null;
 
+const FIELD_FIRES_STORAGE_KEY = "pc_andes_field_fires_v1";
+let fieldFiresCache = null;
+const mapIncidentOverlay = document.getElementById("mapIncidentOverlay");
+const overlayTitleEl = document.getElementById("overlayTitle");
+const overlayBodyEl = document.getElementById("overlayBody");
+const closeOverlayBtn = document.getElementById("closeOverlayBtn");
+
 if (HAS_LEAFLET) {
   map = L.map("map", {
     center: ANDES_CENTER,
@@ -1787,11 +1794,6 @@ renderResponseModule();
 initFirestoreSync();
 
 // Ventana flotante en esquina del mapa al seleccionar un área de incendio
-const mapIncidentOverlay = document.getElementById("mapIncidentOverlay");
-const overlayTitleEl = document.getElementById("overlayTitle");
-const overlayBodyEl = document.getElementById("overlayBody");
-const closeOverlayBtn = document.getElementById("closeOverlayBtn");
-
 if (closeOverlayBtn && mapIncidentOverlay) {
   closeOverlayBtn.addEventListener("click", () => {
     mapIncidentOverlay.classList.add("hidden");
@@ -3998,9 +4000,6 @@ stateReportPdfBtn?.addEventListener("click", exportStateActiveFiresPdf);
 // ==========================================
 // INCENDIOS DE VEGETACIÓN REPORTADOS / ÁREAS SOFOCADAS (FIRESTORE)
 // ==========================================
-const FIELD_FIRES_STORAGE_KEY = "pc_andes_field_fires_v1";
-let fieldFiresCache = null;
-
 function loadFieldFiresLocal() {
   if (Array.isArray(fieldFiresCache)) return fieldFiresCache;
   try {

@@ -2323,39 +2323,44 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     }
   });
 
-  // Centro del foco y vector de viento
+  // Centro del foco (discreto para no tapar polígonos pequeños) y vector de viento
   ctx.fillStyle = "#ffffff";
   ctx.beginPath();
-  ctx.arc(hx, hy, 5, 0, Math.PI * 2);
+  ctx.arc(hx, hy, 3, 0, Math.PI * 2);
   ctx.fill();
 
   const windRad = ((hotspot.weather.wind_to_deg - 90) * Math.PI) / 180;
-  const arrowLen = 95;
+  const arrowLen = 75;
   const ax = hx + Math.cos(windRad) * arrowLen;
   const ay = hy + Math.sin(windRad) * arrowLen;
-  ctx.strokeStyle = "#38bdf8";
-  ctx.lineWidth = 3.5;
-  ctx.setLineDash([7, 5]);
+  ctx.strokeStyle = "#0284c7";
+  ctx.lineWidth = 3;
+  ctx.setLineDash([6, 4]);
   ctx.beginPath();
   ctx.moveTo(hx, hy);
   ctx.lineTo(ax, ay);
   ctx.stroke();
   ctx.setLineDash([]);
 
-  ctx.fillStyle = "rgba(11, 17, 26, 0.78)";
+  ctx.fillStyle = "rgba(11, 17, 26, 0.82)";
   ctx.fillRect(mapX, mapY, mapW, 42);
   ctx.fillRect(mapX, mapY + mapH - 32, mapW, 32);
 
   ctx.fillStyle = "#e7eef8";
   ctx.font = "bold 15px system-ui, sans-serif";
-  ctx.fillText("PERÍMETRO SATELITAL (NASA FIRMS)", mapX + 14, mapY + 26);
-
-  ctx.fillStyle = "#38bdf8";
-  ctx.font = "bold 14px system-ui, sans-serif";
   ctx.fillText(
-    `Viento → ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_speed_kmh} km/h)`,
-    ax - 55,
-    ay - 10
+    hotspot.isFieldFire ? "PERÍMETRO TRAZADO EN CAMPO" : "PERÍMETRO SATELITAL (NASA FIRMS)",
+    mapX + 14,
+    mapY + 26
+  );
+
+  // Etiqueta de viento en la barra inferior derecha para no tapar el foco
+  ctx.fillStyle = "#38bdf8";
+  ctx.font = "bold 12.5px system-ui, sans-serif";
+  ctx.fillText(
+    `Viento: ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}`,
+    mapX + mapW - 185,
+    mapY + mapH - 11
   );
 
   // Coordenadas e indicador Norte
@@ -2374,34 +2379,56 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
 
   const drawCard = (title, lines, accent = "#f97316") => {
     const startY = currY;
+    const maxTextW = infoW - 34;
+    const lineHeight = 18.5;
+
+    // Precalcular todas las líneas envueltas para que la altura real de la tarjeta nunca solape la siguiente
+    const prepared = [];
+    for (const ln of lines) {
+      const isBold = ln.startsWith("3 ciudades cercanas:");
+      ctx.font = isBold ? "bold 13.5px system-ui, sans-serif" : "13.5px system-ui, sans-serif";
+      const words = String(ln).split(" ");
+      let cur = "";
+      const wrapped = [];
+      for (let i = 0; i < words.length; i++) {
+        const test = cur + words[i] + " ";
+        if (ctx.measureText(test).width > maxTextW && i > 0) {
+          wrapped.push(cur.trim());
+          cur = words[i] + " ";
+        } else {
+          cur = test;
+        }
+      }
+      if (cur.trim()) wrapped.push(cur.trim());
+      prepared.push({ isBold, wrapped });
+    }
+
+    const totalSubLines = prepared.reduce((acc, item) => acc + item.wrapped.length, 0);
+    const estHeight = 46 + totalSubLines * lineHeight + prepared.length * 4;
+
     ctx.fillStyle = "#131c29";
     ctx.strokeStyle = "#28364d";
     ctx.lineWidth = 2;
-    const estHeight = 48 + lines.length * 30;
     ctx.fillRect(infoX, startY, infoW, estHeight);
     ctx.strokeRect(infoX, startY, infoW, estHeight);
     ctx.fillStyle = accent;
     ctx.fillRect(infoX, startY, 5, estHeight);
 
     ctx.fillStyle = "#e7eef8";
-    ctx.font = "bold 17px system-ui, sans-serif";
-    ctx.fillText(title, infoX + 18, startY + 28);
+    ctx.font = "bold 15.5px system-ui, sans-serif";
+    ctx.fillText(title, infoX + 18, startY + 25);
 
-    ctx.fillStyle = "#cbd5e1";
-    ctx.font = "15px system-ui, sans-serif";
-    let textY = startY + 56;
-    for (const ln of lines) {
-      if (ln.startsWith("3 ciudades cercanas:")) {
-        ctx.fillStyle = "#ffffff";
-        ctx.font = "bold 15.5px system-ui, sans-serif";
-      } else {
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = "15px system-ui, sans-serif";
+    let textY = startY + 48;
+    for (const item of prepared) {
+      ctx.fillStyle = item.isBold ? "#ffffff" : "#cbd5e1";
+      ctx.font = item.isBold ? "bold 13.5px system-ui, sans-serif" : "13.5px system-ui, sans-serif";
+      for (const wLine of item.wrapped) {
+        ctx.fillText(wLine, infoX + 18, textY);
+        textY += lineHeight;
       }
-      textY = wrapCanvasText(ctx, ln, infoX + 18, textY, infoW - 34, 22);
       textY += 4;
     }
-    currY += estHeight + 16;
+    currY += estHeight + 12;
   };
 
   const topTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);

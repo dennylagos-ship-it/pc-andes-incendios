@@ -2481,7 +2481,14 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     const latest = matchingEvents[0];
     const respDur = latest.arrivalTime ? formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime)) : null;
     const totalManHours = matchingEvents.reduce((s, ev) => s + calcManHours(ev), 0);
+    const stageLabel =
+      latest.closingTime || isSofocadoMain
+        ? "CULMINADO / ÁREA SOFOCADA"
+        : latest.arrivalTime
+        ? "EN SITIO / COMBATE ACTIVO"
+        : "EN TRÁNSITO (ACTIVACIÓN Y SALIDA)";
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
+      `Etapa operativa: ${stageLabel}`,
       `Evento: ${latest.eventName}`,
       `Jurisdicción: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
@@ -2531,7 +2538,23 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `📐 *Área afectada:* ~${areaHa} ha (${pixelCount} focos)\n` +
     `⚠️ *Riesgo:* ${hotspot.risk.level} | 🌡️ ${hotspot.weather.temperature_c}°C | 💧 ${hotspot.weather.humidity_pct}% | 💨 ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}\n` +
     (matchingEvents && matchingEvents.length > 0
-      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)}${matchingEvents[0].departureTime ? ` | Salida: ${formatDateTimeShort(matchingEvents[0].departureTime)}` : ""}${matchingEvents[0].arrivalTime ? ` | Llegada: ${formatDateTimeShort(matchingEvents[0].arrivalTime)}` : ""}${matchingEvents[0].closingTime ? ` | Culminación: ${formatDateTimeShort(matchingEvents[0].closingTime)}` : ""} | Unidades: ${matchingEvents[0].units}`
+      ? (() => {
+          const ev0 = matchingEvents[0];
+          const stage =
+            ev0.closingTime || isSofocadoMain
+              ? "✅ CULMINADO / ÁREA SOFOCADA"
+              : ev0.arrivalTime
+              ? "🔥 EN SITIO / COMBATE ACTIVO"
+              : "🚒 EN TRÁNSITO (ACTIVACIÓN Y SALIDA)";
+          return (
+            `📌 *Etapa:* ${stage}\n` +
+            `🚒 *Brigadas:* ${ev0.fighters} combatientes | Activación: ${formatDateTimeShort(ev0.activationTime)}` +
+            `${ev0.departureTime ? ` | Salida: ${formatDateTimeShort(ev0.departureTime)}` : ""}` +
+            `${ev0.arrivalTime ? ` | Llegada: ${formatDateTimeShort(ev0.arrivalTime)}` : ""}` +
+            `${ev0.closingTime ? ` | Culminación: ${formatDateTimeShort(ev0.closingTime)}` : ""}` +
+            ` | Unidades: ${ev0.units}`
+          );
+        })()
       : "");
 
   if (shareWhatsApp) {

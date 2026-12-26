@@ -2192,11 +2192,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   const centerLat = (minLat + maxLat) / 2;
   const centerLon = (minLon + maxLon) / 2;
 
-  // Calcular zoom Web Mercator reducido a la mitad (más contexto territorial y ciudades)
-  let zoom = 11;
-  if (span > 0.18) zoom = 9;
-  else if (span > 0.09) zoom = 10;
-  else if (span > 0.04) zoom = 10;
+  // Calcular zoom Web Mercator ajustado al tamaño real del perímetro para que la poligonal se vea grande y clara
+  let zoom = 14;
+  if (span > 0.18) zoom = 10;
+  else if (span > 0.09) zoom = 11;
+  else if (span > 0.04) zoom = 12;
+  else if (span > 0.015) zoom = 13;
+  else if (span < 0.005) zoom = 15;
 
   const worldSize = 256 * Math.pow(2, zoom);
   const latLonToWorldPx = (lat, lon) => {
@@ -2302,19 +2304,22 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     ctx.stroke();
   }
 
-  // Dibujar líneas punteadas hacia las 3 ciudades cercanas con marcador numérico discreto (sin tapar focos)
+  // Dibujar líneas punteadas sutiles hacia las 3 ciudades cercanas (sin tapar la poligonal)
   const [hx, hy] = project(hotspot.lat, hotspot.lon);
   const reportTopTowns = hotspot.nearest_towns || nearestMainTowns(hotspot.lat, hotspot.lon, 3);
   reportTopTowns.forEach((town, idx) => {
     const [tx, ty] = project(town.lat, town.lon);
+    ctx.save();
+    ctx.globalAlpha = 0.55;
     ctx.strokeStyle = "#0c1e3e";
-    ctx.lineWidth = idx === 0 ? 2.2 : 1.6;
+    ctx.lineWidth = idx === 0 ? 1.8 : 1.3;
     ctx.setLineDash([5, 5]);
     ctx.beginPath();
     ctx.moveTo(hx, hy);
     ctx.lineTo(tx, ty);
     ctx.stroke();
     ctx.setLineDash([]);
+    ctx.restore();
 
     if (tx >= mapX + 10 && tx <= mapX + mapW - 10 && ty >= mapY + 48 && ty <= mapY + mapH - 40) {
       ctx.fillStyle = "#0c1e3e";
@@ -2327,11 +2332,13 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     }
   });
 
-  // Centro del foco (discreto para no tapar polígonos pequeños) y vector de viento
-  ctx.fillStyle = "#ffffff";
-  ctx.beginPath();
-  ctx.arc(hx, hy, 3, 0, Math.PI * 2);
-  ctx.fill();
+  // Centro del foco (solo para focos puntuales, no en polígonos trazados en campo) y vector de viento
+  if (!hotspot.isFieldFire) {
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.arc(hx, hy, 3, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   const windRad = ((hotspot.weather.wind_to_deg - 90) * Math.PI) / 180;
   const arrowLen = 75;

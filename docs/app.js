@@ -1871,16 +1871,23 @@ async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints
   // Bloque 2: Resumen de unidades, combatientes y horas de respuesta específico para ESTE incendio
   const events = loadResponseEvents();
   const zoneClean = hotspot.zone.toLowerCase();
-  const matching = events.filter((ev) => {
-    if (ev.hotspotId && ev.hotspotId === hotspot.id) return true;
-    if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
-      if (haversineKm(ev.hotspotLat, ev.hotspotLon, hotspot.lat, hotspot.lon) <= 6.0) {
-        return true;
+  const matching = events
+    .filter((ev) => {
+      if (ev.hotspotId && ev.hotspotId === hotspot.id) return true;
+      if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
+        if (haversineKm(ev.hotspotLat, ev.hotspotLon, hotspot.lat, hotspot.lon) <= 6.0) {
+          return true;
+        }
       }
-    }
-    const evName = (ev.eventName || "").toLowerCase();
-    return evName.includes(zoneClean) || zoneClean.includes(evName.replace("incendio ", ""));
-  });
+      const evName = (ev.eventName || "").toLowerCase();
+      return evName.includes(zoneClean) || zoneClean.includes(evName.replace("incendio ", ""));
+    })
+    .sort((a, b) => {
+      const aExact = a.hotspotId === hotspot.id ? 1 : 0;
+      const bExact = b.hotspotId === hotspot.id ? 1 : 0;
+      if (bExact !== aExact) return bExact - aExact;
+      return String(b.activationTime || "").localeCompare(String(a.activationTime || ""));
+    });
 
   const respBlock = document.createElement("div");
   respBlock.className = "overlay-block";
@@ -1992,7 +1999,43 @@ async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints
     loadMonitorData();
   });
 
-  actionsRow.append(downloadBtn, whatsappBtn, pdfBtn, registerBtn, excludeBtn);
+  if (hotspot.isFieldFire && hotspot.fieldFireDoc) {
+    const fDoc = hotspot.fieldFireDoc;
+    if (fDoc.status !== "sofocado") {
+      const sofBtn = document.createElement("button");
+      sofBtn.type = "button";
+      sofBtn.className = "btn-small";
+      sofBtn.style.color = "#86efac";
+      sofBtn.textContent = "✅ Marcar Sofocada";
+      sofBtn.addEventListener("click", () => {
+        const nowIso = getLocalIsoNow();
+        const updatedFire = { ...fDoc, status: "sofocado", extinguishedAt: nowIso };
+        const nextList = loadFieldFiresLocal().map((f) => (f.id === fDoc.id ? updatedFire : f));
+        saveFieldFiresLocal(nextList);
+        upsertFieldFireInCloud(updatedFire);
+        renderFieldFiresOnMap();
+        mapIncidentOverlay.classList.add("hidden");
+      });
+      actionsRow.appendChild(sofBtn);
+    }
+    const delAreaBtn = document.createElement("button");
+    delAreaBtn.type = "button";
+    delAreaBtn.className = "btn-remove";
+    delAreaBtn.textContent = "Eliminar Área";
+    delAreaBtn.addEventListener("click", () => {
+      const nextList = loadFieldFiresLocal().filter((f) => f.id !== fDoc.id);
+      saveFieldFiresLocal(nextList);
+      deleteFieldFireInCloud(fDoc.id);
+      renderFieldFiresOnMap();
+      mapIncidentOverlay.classList.add("hidden");
+      distanceLineLayer?.clearLayers();
+      nearbyWaterwaysLayer?.clearLayers();
+    });
+    actionsRow.appendChild(delAreaBtn);
+  } else {
+    actionsRow.appendChild(excludeBtn);
+  }
+  actionsRow.prepend(downloadBtn, whatsappBtn, pdfBtn, registerBtn);
   respBlock.appendChild(actionsRow);
 
   overlayBodyEl.appendChild(respBlock);
@@ -3975,109 +4018,9 @@ function renderFieldFiresOnMap() {
     const statusText = isSofocado ? "✅ ÁREA SOFOCADA" : "🔥 INCENDIO ACTIVO";
     poly.bindTooltip(`${statusText}: ${fire.title} • ${Number(fire.areaHa).toFixed(2)} ha`);
 
-    const popupEl = document.createElement("div");
-    popupEl.style.fontFamily = "system-ui, sans-serif";
-    popupEl.style.fontSize = "12.5px";
-    popupEl.style.lineHeight = "1.45";
-
-    const titleEl = document.createElement("strong");
-    titleEl.textContent = `${statusText} — ${fire.title}`;
-    popupEl.appendChild(titleEl);
-
-    const towns = nearestMainTowns(fire.centerLat, fire.centerLon, 3);
-    const basinInfo = inferAndeanBasin(fire.centerLat, fire.centerLon);
-    const linkedEvents = loadResponseEvents()
-      .filter((ev) => {
-        if (ev.hotspotId && ev.hotspotId === fire.id) return true;
-        if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
-          return haversineKm(ev.hotspotLat, ev.hotspotLon, fire.centerLat, fire.centerLon) <= 6.0;
-        }
-        return false;
-      })
-      .sort((a, b) => {
-        const aExact = a.hotspotId === fire.id ? 1 : 0;
-        const bExact = b.hotspotId === fire.id ? 1 : 0;
-        if (bExact !== aExact) return bExact - aExact;
-        return String(b.activationTime || "").localeCompare(String(a.activationTime || ""));
-      });
-
-    const infoLines = [
-      `Estado: ${fire.state} | Área: ${Number(fire.areaHa).toFixed(2)} ha`,
-      `Cuenca: ${basinInfo.name}`,
-      `Reportado: ${formatDateTimeShort(fire.reportedAt)}`,
-      fire.extinguishedAt ? `Sofocado: ${formatDateTimeShort(fire.extinguishedAt)}` : null,
-      `Cerca de: ${towns.map((t) => `${t.name} (${t.distance_km} km)`).join(", ")}`,
-      linkedEvents.length > 0
-        ? `Despliegue: ${linkedEvents[0].fighters} comb. (${calcManHours(linkedEvents[0]).toFixed(1)} h-h) • ${linkedEvents[0].units}`
-        : "Despliegue: Sin brigadas vinculadas aún",
-      linkedEvents.length > 0
-        ? `Horas despliegue: Act. ${formatDateTimeShort(linkedEvents[0].activationTime)} | Lleg. ${formatDateTimeShort(linkedEvents[0].arrivalTime)}${linkedEvents[0].closingTime ? ` | Culm. ${formatDateTimeShort(linkedEvents[0].closingTime)}` : ""}`
-        : null,
-    ].filter(Boolean);
-
-    for (const ln of infoLines) {
-      const div = document.createElement("div");
-      div.textContent = ln;
-      popupEl.appendChild(div);
-    }
-
-    const btnRow = document.createElement("div");
-    btnRow.style.display = "flex";
-    btnRow.style.flexWrap = "wrap";
-    btnRow.style.gap = "0.35rem";
-    btnRow.style.marginTop = "0.45rem";
-
-    const deployBtn = document.createElement("button");
-    deployBtn.type = "button";
-    deployBtn.className = "btn-small";
-    deployBtn.textContent = "+ Registrar despliegue";
-    deployBtn.addEventListener("click", (e) => {
-      e.stopPropagation();
-      if (document.body.classList.contains("kiosk-mode")) {
-        exitKioskMode();
-      }
-      poly.closePopup();
-      linkedHotspot = {
-        id: fire.id,
-        lat: fire.centerLat,
-        lon: fire.centerLon,
-        zone: fire.title,
-      };
-      if (linkedHotspotBadge) {
-        linkedHotspotBadge.textContent = `Vinculado a área: ${fire.title} (${fire.areaHa} ha)`;
-        linkedHotspotBadge.classList.remove("hidden");
-      }
-      const nameInput = document.getElementById("respEventName");
-      const stateInput = document.getElementById("respState");
-      const haInput = document.getElementById("respTodayHa");
-      const parishInput = document.getElementById("respParish");
-      if (nameInput) nameInput.value = fire.title;
-      if (stateInput) {
-        stateInput.value = fire.state;
-        populateMunicipalities(fire.state);
-      }
-      if (haInput) haInput.value = Number(fire.areaHa).toFixed(1);
-
-      const formEl = document.getElementById("responseForm");
-      if (formEl) {
-        formEl.scrollIntoView({ behavior: "smooth", block: "center" });
-        formEl.style.outline = "2px solid #f97316";
-        setTimeout(() => {
-          formEl.style.outline = "";
-        }, 1800);
-      }
-      setTimeout(() => {
-        parishInput?.focus();
-      }, 350);
-    });
-    btnRow.appendChild(deployBtn);
-
-    const pngBtn = document.createElement("button");
-    pngBtn.type = "button";
-    pngBtn.className = "btn-small";
-    pngBtn.textContent = "Resumen / WhatsApp";
-    pngBtn.addEventListener("click", async () => {
+    poly.on("click", async () => {
       const weather = await fetchOpenMeteoClient(fire.centerLat, fire.centerLon);
+      const towns = nearestMainTowns(fire.centerLat, fire.centerLon, 3);
       const syntheticHotspot = {
         id: fire.id,
         lat: fire.centerLat,
@@ -4088,6 +4031,10 @@ function renderFieldFiresOnMap() {
         satellite: "Registro de Campo PC",
         acq_date: (fire.reportedAt || "").slice(0, 10),
         acq_datetime: formatDateTimeShort(fire.reportedAt),
+        reportedAt: fire.reportedAt,
+        extinguishedAt: fire.extinguishedAt || null,
+        isFieldFire: true,
+        fieldFireDoc: fire,
         weather,
         risk: { level: isSofocado ? "Bajo" : "Alto", score: isSofocado ? 20 : 65 },
         nearest_protected: nearestProtectedArea(fire.centerLat, fire.centerLon),
@@ -4095,39 +4042,6 @@ function renderFieldFiresOnMap() {
       };
       showMapIncidentOverlay(syntheticHotspot, fire.areaHa, 1, latLngs, [fire.id]);
     });
-    btnRow.appendChild(pngBtn);
-
-    if (!isSofocado) {
-      const sofocarBtn = document.createElement("button");
-      sofocarBtn.type = "button";
-      sofocarBtn.className = "btn-small";
-      sofocarBtn.style.color = "#15803d";
-      sofocarBtn.textContent = "✅ Marcar Sofocada";
-      sofocarBtn.addEventListener("click", () => {
-        const nowIso = getLocalIsoNow();
-        const updatedFire = { ...fire, status: "sofocado", extinguishedAt: nowIso };
-        const nextList = loadFieldFiresLocal().map((f) => (f.id === fire.id ? updatedFire : f));
-        saveFieldFiresLocal(nextList);
-        upsertFieldFireInCloud(updatedFire);
-        renderFieldFiresOnMap();
-      });
-      btnRow.appendChild(sofocarBtn);
-    }
-
-    const delBtn = document.createElement("button");
-    delBtn.type = "button";
-    delBtn.className = "btn-remove";
-    delBtn.textContent = "Eliminar";
-    delBtn.addEventListener("click", () => {
-      const nextList = loadFieldFiresLocal().filter((f) => f.id !== fire.id);
-      saveFieldFiresLocal(nextList);
-      deleteFieldFireInCloud(fire.id);
-      renderFieldFiresOnMap();
-    });
-    btnRow.appendChild(delBtn);
-
-    popupEl.appendChild(btnRow);
-    poly.bindPopup(popupEl);
   }
 }
 

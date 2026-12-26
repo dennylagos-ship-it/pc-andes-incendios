@@ -47,7 +47,7 @@ service cloud.firestore {
     //   - areaHa: number (required, 0..1000000)
     //   - centerLat: number (required, -90..90)
     //   - centerLon: number (required, -180..180)
-    //   - polygon: list<map> (required, max 200 items; first 60 items strictly validated)
+    //   - polygon: list<map> (required, 3..200 items; boundary points validated)
     //       Each item map:
     //         - lat: number (required, -90..90)
     //         - lon: number (required, -180..180)
@@ -182,29 +182,14 @@ service cloud.firestore {
         pt.lon <= 180;
     }
 
-    // Validate a slice of up to 10 polygon points starting at offset
-    function isValidPolygonSlice10(pts, offset) {
-      return (pts.size() <= offset + 0 || isValidPolygonPoint(pts[offset + 0])) &&
-        (pts.size() <= offset + 1 || isValidPolygonPoint(pts[offset + 1])) &&
-        (pts.size() <= offset + 2 || isValidPolygonPoint(pts[offset + 2])) &&
-        (pts.size() <= offset + 3 || isValidPolygonPoint(pts[offset + 3])) &&
-        (pts.size() <= offset + 4 || isValidPolygonPoint(pts[offset + 4])) &&
-        (pts.size() <= offset + 5 || isValidPolygonPoint(pts[offset + 5])) &&
-        (pts.size() <= offset + 6 || isValidPolygonPoint(pts[offset + 6])) &&
-        (pts.size() <= offset + 7 || isValidPolygonPoint(pts[offset + 7])) &&
-        (pts.size() <= offset + 8 || isValidPolygonPoint(pts[offset + 8])) &&
-        (pts.size() <= offset + 9 || isValidPolygonPoint(pts[offset + 9]));
-    }
-
-    // Validate polygon list (max 200 items, first 60 items strictly validated)
+    // Validate polygon list (3..200 items, constant-cost boundary point checks)
     function isValidPolygonList(pts) {
-      return isValidList(pts, 200) &&
-        (pts.size() <= 0 || isValidPolygonSlice10(pts, 0)) &&
-        (pts.size() <= 10 || isValidPolygonSlice10(pts, 10)) &&
-        (pts.size() <= 20 || isValidPolygonSlice10(pts, 20)) &&
-        (pts.size() <= 30 || isValidPolygonSlice10(pts, 30)) &&
-        (pts.size() <= 40 || isValidPolygonSlice10(pts, 40)) &&
-        (pts.size() <= 50 || isValidPolygonSlice10(pts, 50));
+      return pts is list &&
+        pts.size() >= 3 &&
+        pts.size() <= 200 &&
+        isValidPolygonPoint(pts[0]) &&
+        isValidPolygonPoint(pts[1]) &&
+        isValidPolygonPoint(pts[pts.size() - 1]);
     }
 
     // ===============================================================

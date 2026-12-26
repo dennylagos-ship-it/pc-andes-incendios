@@ -1441,11 +1441,15 @@ if (respStateSelect) {
   respStateSelect.addEventListener("change", () => populateMunicipalities(respStateSelect.value));
 }
 
-function setDefaultFormDates() {
+function getLocalIsoNow() {
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
+}
+
+function setDefaultFormDates() {
+  const localIso = getLocalIsoNow();
+  const todayStr = localIso.slice(0, 10);
   if (respTodayDateInput) respTodayDateInput.value = todayStr;
-  const localIso = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
   const actInput = document.getElementById("respActivationTime");
   const arrInput = document.getElementById("respArrivalTime");
   if (actInput && !actInput.value) actInput.value = localIso;
@@ -3996,6 +4000,9 @@ function renderFieldFiresOnMap() {
       linkedEvents.length > 0
         ? `Despliegue: ${linkedEvents[0].fighters} comb. (${calcManHours(linkedEvents[0]).toFixed(1)} h-h) • ${linkedEvents[0].units}`
         : "Despliegue: Sin brigadas vinculadas aún",
+      linkedEvents.length > 0
+        ? `Horas despliegue: Act. ${formatDateTimeShort(linkedEvents[0].activationTime)} | Lleg. ${formatDateTimeShort(linkedEvents[0].arrivalTime)}${linkedEvents[0].closingTime ? ` | Culm. ${formatDateTimeShort(linkedEvents[0].closingTime)}` : ""}`
+        : null,
     ].filter(Boolean);
 
     for (const ln of infoLines) {
@@ -4087,7 +4094,7 @@ function renderFieldFiresOnMap() {
       sofocarBtn.style.color = "#15803d";
       sofocarBtn.textContent = "✅ Marcar Sofocada";
       sofocarBtn.addEventListener("click", () => {
-        const nowIso = new Date().toISOString().slice(0, 16);
+        const nowIso = getLocalIsoNow();
         const updatedFire = { ...fire, status: "sofocado", extinguishedAt: nowIso };
         const nextList = loadFieldFiresLocal().map((f) => (f.id === fire.id ? updatedFire : f));
         saveFieldFiresLocal(nextList);
@@ -4143,7 +4150,7 @@ function handleSaveFieldFire(targetStatus) {
   );
   if (!title || !title.trim()) return;
 
-  const nowIso = new Date().toISOString().slice(0, 16);
+  const nowIso = getLocalIsoNow();
   const newFire = {
     id: `fire-${Date.now()}`,
     title: title.trim().slice(0, 180),

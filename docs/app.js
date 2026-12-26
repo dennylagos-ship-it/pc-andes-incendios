@@ -2262,8 +2262,9 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
   ctx.fillStyle = "rgba(11, 17, 26, 0.08)";
   ctx.fillRect(mapX, mapY, mapW, mapH);
 
-  // Dibujar contorno del perímetro
-  const riskHex = riskColor(hotspot.risk.level);
+  // Dibujar contorno principal del perímetro (verde si es área sofocada, rojo/riesgo si es activo)
+  const isSofocadoMain = hotspot.isFieldFire && hotspot.fieldFireDoc?.status === "sofocado";
+  const mainStrokeHex = isSofocadoMain ? "#16a34a" : riskColor(hotspot.risk.level);
   ctx.beginPath();
   polyPts.forEach((p, idx) => {
     const [px, py] = project(p[0], p[1]);
@@ -2271,11 +2272,31 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     else ctx.lineTo(px, py);
   });
   ctx.closePath();
-  ctx.fillStyle = "rgba(239, 68, 68, 0.25)";
+  ctx.fillStyle = isSofocadoMain ? "rgba(34, 197, 94, 0.30)" : "rgba(239, 68, 68, 0.25)";
   ctx.fill();
-  ctx.strokeStyle = riskHex;
+  ctx.strokeStyle = mainStrokeHex;
   ctx.lineWidth = 3.5;
   ctx.stroke();
+
+  // Dibujar también todas las poligonales trazadas de campo (zonas sofocadas / reportadas) en el mapa del PNG
+  const allFieldFires = loadFieldFiresLocal();
+  for (const ff of allFieldFires) {
+    if (!Array.isArray(ff.polygon) || ff.polygon.length < 3) continue;
+    if (hotspot.id === ff.id) continue;
+    const isSof = ff.status === "sofocado";
+    ctx.beginPath();
+    ff.polygon.forEach((pt, idx) => {
+      const [px, py] = project(pt.lat, pt.lon);
+      if (idx === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    });
+    ctx.closePath();
+    ctx.fillStyle = isSof ? "rgba(34, 197, 94, 0.28)" : "rgba(239, 68, 68, 0.22)";
+    ctx.fill();
+    ctx.strokeStyle = isSof ? "#16a34a" : "#dc2626";
+    ctx.lineWidth = 2.8;
+    ctx.stroke();
+  }
 
   // Dibujar líneas punteadas hacia las 3 ciudades cercanas con marcador numérico discreto (sin tapar focos)
   const [hx, hy] = project(hotspot.lat, hotspot.lon);
@@ -2397,7 +2418,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `Viento: ${hotspot.weather.wind_speed_kmh} km/h hacia ${hotspot.weather.wind_to_cardinal} (${hotspot.weather.wind_to_deg}°)`,
     `3 ciudades cercanas: ${townsLine}`,
     `Cuenca: ${basinInfo.name} | Cauces ≤ 4 km: ${streamsLine}`,
-  ], riskHex);
+  ], mainStrokeHex);
 
   if (matchingEvents && matchingEvents.length > 0) {
     const totalFighters = matchingEvents.reduce((s, ev) => s + (Number(ev.fighters) || 0), 0);

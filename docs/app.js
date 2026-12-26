@@ -10,6 +10,7 @@ let townsLayer = null;
 let distanceLineLayer = null;
 let hydroOverlayLayer = null;
 let nearbyWaterwaysLayer = null;
+let fieldFiresLayer = null;
 
 if (HAS_LEAFLET) {
   map = L.map("map", {
@@ -103,6 +104,7 @@ if (HAS_LEAFLET) {
   townsLayer = L.layerGroup().addTo(map);
   distanceLineLayer = L.layerGroup().addTo(map);
   nearbyWaterwaysLayer = L.layerGroup().addTo(map);
+  fieldFiresLayer = L.layerGroup().addTo(map);
 
   L.control.layers(
     {
@@ -114,6 +116,7 @@ if (HAS_LEAFLET) {
     },
     {
       "Focos de Calor": hotspotsLayer,
+      "Incendios Reportados / Sofocados": fieldFiresLayer,
       "Vectores de Viento": windVectorsLayer,
       "Poblados Principales": townsLayer,
       "Ríos y Quebradas (Esri)": hydroOverlayLayer,
@@ -3266,11 +3269,14 @@ if (gpsPerimeterInput) {
 // ==========================================
 const measureDistBtn = document.getElementById("measureDistBtn");
 const measureAreaBtn = document.getElementById("measureAreaBtn");
+const reportFireDrawBtn = document.getElementById("reportFireDrawBtn");
+const saveFireActiveBtn = document.getElementById("saveFireActiveBtn");
+const saveFireExtinguishedBtn = document.getElementById("saveFireExtinguishedBtn");
 const measureSaveBtn = document.getElementById("measureSaveBtn");
 const measureClearBtn = document.getElementById("measureClearBtn");
 const measureResultEl = document.getElementById("measureResult");
 
-let measureMode = null; // "distance" | "area" | null
+let measureMode = null; // "distance" | "area" | "reportFire" | null
 let measurePoints = [];
 let completedMeasurements = [];
 let measureLayer = HAS_LEAFLET && map ? L.layerGroup().addTo(map) : null;
@@ -3320,6 +3326,8 @@ function setMeasureMode(mode) {
       measureResultEl.textContent =
         mode === "distance"
           ? "Haz clic en el mapa para medir distancia..."
+          : mode === "reportFire"
+          ? "Haz clic en 3+ puntos del área del incendio (o 1 punto) y guarda..."
           : "Haz clic en 3+ puntos para medir área...";
       measureResultEl.classList.remove("hidden");
     }
@@ -3328,6 +3336,7 @@ function setMeasureMode(mode) {
 
   measureDistBtn?.classList.toggle("active", measureMode === "distance");
   measureAreaBtn?.classList.toggle("active", measureMode === "area");
+  reportFireDrawBtn?.classList.toggle("active", measureMode === "reportFire");
   const mapEl = document.getElementById("map");
   if (mapEl) mapEl.style.cursor = measureMode ? "crosshair" : "";
   updateMeasurementDraw();
@@ -3353,11 +3362,13 @@ function drawMeasurementShape(item, isCompleted) {
       dashArray: isCompleted ? undefined : "6, 4",
       interactive: false,
     }).addTo(measureLayer);
-  } else if (item.type === "area" && item.points.length >= 3) {
+  } else if ((item.type === "area" || item.type === "reportFire") && item.points.length >= 3) {
+    const fColor = item.type === "reportFire" ? "#ef4444" : "#fbbf24";
+    const bColor = item.type === "reportFire" ? "#dc2626" : color;
     L.polygon(item.points, {
-      color,
+      color: bColor,
       weight: 2.5,
-      fillColor: "#fbbf24",
+      fillColor: fColor,
       fillOpacity: isCompleted ? 0.2 : 0.28,
       interactive: false,
     }).addTo(measureLayer);
@@ -3391,7 +3402,10 @@ function updateMeasurementDraw() {
   const canSave =
     (measureMode === "distance" && measurePoints.length >= 2) ||
     (measureMode === "area" && measurePoints.length >= 3);
+  const canSaveFire = measureMode === "reportFire" && measurePoints.length >= 1;
   measureSaveBtn?.classList.toggle("hidden", !canSave);
+  saveFireActiveBtn?.classList.toggle("hidden", !canSaveFire);
+  saveFireExtinguishedBtn?.classList.toggle("hidden", !canSaveFire);
   measureClearBtn?.classList.toggle(
     "hidden",
     !measureMode && completedMeasurements.length === 0 && measurePoints.length === 0
@@ -3407,6 +3421,17 @@ function updateMeasurementDraw() {
     const ha = polygonAreaHectares(measurePoints);
     if (measureResultEl) {
       measureResultEl.textContent = `Actual: ${ha.toFixed(2)} ha (${(ha / 100).toFixed(3)} km²) • Fijas: ${completedMeasurements.length}`;
+      measureResultEl.classList.remove("hidden");
+    }
+  } else if (measureMode === "reportFire" && measurePoints.length >= 3) {
+    const ha = polygonAreaHectares(measurePoints);
+    if (measureResultEl) {
+      measureResultEl.textContent = `Área trazada: ${ha.toFixed(2)} ha (${measurePoints.length} vértices)`;
+      measureResultEl.classList.remove("hidden");
+    }
+  } else if (measureMode === "reportFire" && measurePoints.length >= 1) {
+    if (measureResultEl) {
+      measureResultEl.textContent = `Ubicación marcada (${measurePoints.length} pto). Agrega más puntos para trazar área o guarda.`;
       measureResultEl.classList.remove("hidden");
     }
   } else if (completedMeasurements.length > 0 && !measureMode && measureResultEl) {
@@ -3425,6 +3450,7 @@ if (HAS_LEAFLET && map) {
 
 measureDistBtn?.addEventListener("click", () => setMeasureMode("distance"));
 measureAreaBtn?.addEventListener("click", () => setMeasureMode("area"));
+reportFireDrawBtn?.addEventListener("click", () => setMeasureMode("reportFire"));
 measureSaveBtn?.addEventListener("click", () => {
   if (finalizeCurrentMeasurement()) {
     if (measureResultEl) {
@@ -3816,3 +3842,225 @@ stateReportPdfBtn?.addEventListener("click", exportStateActiveFiresPdf);
   header.addEventListener("pointerup", stopDrag);
   header.addEventListener("pointercancel", stopDrag);
 })();
+
+// ==========================================
+// INCENDIOS DE VEGETACIÓN REPORTADOS / ÁREAS SOFOCADAS (FIRESTORE)
+// ==========================================
+const FIELD_FIRES_STORAGE_KEY = "pc_andes_field_fires_v1";
+let fieldFiresCache = null;
+
+function loadFieldFiresLocal() {
+  if (Array.isArray(fieldFiresCache)) return fieldFiresCache;
+  try {
+    const raw = localStorage.getItem(FIELD_FIRES_STORAGE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function saveFieldFiresLocal(items) {
+  fieldFiresCache = items;
+  try {
+    localStorage.setItem(FIELD_FIRES_STORAGE_KEY, JSON.stringify(items));
+  } catch {
+    // Ignorar si está bloqueado
+  }
+}
+
+async function upsertFieldFireInCloud(fireDoc) {
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection("field_fires").doc(fireDoc.id).set(fireDoc);
+  } catch (err) {
+    console.error("Error guardando incendio en Firestore:", err);
+    if (statusBanner) {
+      statusBanner.textContent = `No se pudo guardar en la nube (${err.code || err.message}).`;
+      statusBanner.classList.remove("hidden");
+    }
+  }
+}
+
+async function deleteFieldFireInCloud(fireId) {
+  if (!firestoreDb) return;
+  try {
+    await firestoreDb.collection("field_fires").doc(fireId).delete();
+  } catch (err) {
+    console.error("Error eliminando incendio en Firestore:", err);
+  }
+}
+
+function renderFieldFiresOnMap() {
+  if (!HAS_LEAFLET || !fieldFiresLayer) return;
+  fieldFiresLayer.clearLayers();
+  const fires = loadFieldFiresLocal();
+
+  for (const fire of fires) {
+    const isSofocado = fire.status === "sofocado";
+    const color = isSofocado ? "#22c55e" : "#ef4444";
+    const latLngs = (fire.polygon || []).map((p) => [p.lat, p.lon]);
+    if (latLngs.length < 3) continue;
+
+    const poly = L.polygon(latLngs, {
+      color,
+      weight: 2.5,
+      dashArray: isSofocado ? undefined : "6, 4",
+      fillColor: color,
+      fillOpacity: isSofocado ? 0.25 : 0.28,
+    }).addTo(fieldFiresLayer);
+
+    const statusText = isSofocado ? "✅ ÁREA SOFOCADA" : "🔥 INCENDIO ACTIVO";
+    poly.bindTooltip(`${statusText}: ${fire.title} • ${Number(fire.areaHa).toFixed(2)} ha`);
+
+    const popupEl = document.createElement("div");
+    popupEl.style.fontFamily = "system-ui, sans-serif";
+    popupEl.style.fontSize = "12.5px";
+    popupEl.style.lineHeight = "1.45";
+
+    const titleEl = document.createElement("strong");
+    titleEl.textContent = `${statusText} — ${fire.title}`;
+    popupEl.appendChild(titleEl);
+
+    const towns = nearestMainTowns(fire.centerLat, fire.centerLon, 3);
+    const infoLines = [
+      `Estado: ${fire.state} | Área: ${Number(fire.areaHa).toFixed(2)} ha`,
+      `Reportado: ${formatDateTimeShort(fire.reportedAt)}`,
+      fire.extinguishedAt ? `Sofocado: ${formatDateTimeShort(fire.extinguishedAt)}` : null,
+      `Cerca de: ${towns.map((t) => `${t.name} (${t.distance_km} km)`).join(", ")}`,
+    ].filter(Boolean);
+
+    for (const ln of infoLines) {
+      const div = document.createElement("div");
+      div.textContent = ln;
+      popupEl.appendChild(div);
+    }
+
+    const btnRow = document.createElement("div");
+    btnRow.style.display = "flex";
+    btnRow.style.gap = "0.4rem";
+    btnRow.style.marginTop = "0.45rem";
+
+    if (!isSofocado) {
+      const sofocarBtn = document.createElement("button");
+      sofocarBtn.type = "button";
+      sofocarBtn.className = "btn-small";
+      sofocarBtn.style.color = "#15803d";
+      sofocarBtn.textContent = "✅ Marcar Área Sofocada";
+      sofocarBtn.addEventListener("click", () => {
+        const nowIso = new Date().toISOString().slice(0, 16);
+        const updatedFire = { ...fire, status: "sofocado", extinguishedAt: nowIso };
+        const nextList = loadFieldFiresLocal().map((f) => (f.id === fire.id ? updatedFire : f));
+        saveFieldFiresLocal(nextList);
+        upsertFieldFireInCloud(updatedFire);
+        renderFieldFiresOnMap();
+      });
+      btnRow.appendChild(sofocarBtn);
+    }
+
+    const delBtn = document.createElement("button");
+    delBtn.type = "button";
+    delBtn.className = "btn-remove";
+    delBtn.textContent = "Eliminar";
+    delBtn.addEventListener("click", () => {
+      const nextList = loadFieldFiresLocal().filter((f) => f.id !== fire.id);
+      saveFieldFiresLocal(nextList);
+      deleteFieldFireInCloud(fire.id);
+      renderFieldFiresOnMap();
+    });
+    btnRow.appendChild(delBtn);
+
+    popupEl.appendChild(btnRow);
+    poly.bindPopup(popupEl);
+  }
+}
+
+function handleSaveFieldFire(targetStatus) {
+  if (measurePoints.length === 0) return;
+
+  let polyCoords = [...measurePoints];
+  if (polyCoords.length < 3) {
+    // Si solo marcó 1 o 2 puntos, generar un polígono base de ~2 ha alrededor
+    const [pLat, pLon] = polyCoords[0];
+    polyCoords = [
+      destinationPoint(pLat, pLon, 315, 0.1),
+      destinationPoint(pLat, pLon, 45, 0.1),
+      destinationPoint(pLat, pLon, 135, 0.1),
+      destinationPoint(pLat, pLon, 225, 0.1),
+    ];
+  }
+
+  const areaHa = polygonAreaHectares(polyCoords);
+  const centerLat = polyCoords.reduce((s, p) => s + p[0], 0) / polyCoords.length;
+  const centerLon = polyCoords.reduce((s, p) => s + p[1], 0) / polyCoords.length;
+  const rawState = inferState(centerLat, centerLon);
+  const state = ["Táchira", "Mérida", "Trujillo"].includes(rawState) ? rawState : "Táchira";
+
+  const defaultName =
+    targetStatus === "sofocado" ? "Área sofocada de vegetación" : "Incendio de vegetación";
+  const title = prompt(
+    `Nombre / sector del ${targetStatus === "sofocado" ? "área sofocada" : "incendio"} (${areaHa.toFixed(2)} ha):`,
+    defaultName
+  );
+  if (!title || !title.trim()) return;
+
+  const nowIso = new Date().toISOString().slice(0, 16);
+  const newFire = {
+    id: `fire-${Date.now()}`,
+    title: title.trim().slice(0, 180),
+    state,
+    status: targetStatus,
+    areaHa: Number(areaHa.toFixed(2)),
+    centerLat: Number(centerLat.toFixed(5)),
+    centerLon: Number(centerLon.toFixed(5)),
+    polygon: polyCoords.map(([lat, lon]) => ({
+      lat: Number(lat.toFixed(6)),
+      lon: Number(lon.toFixed(6)),
+    })),
+    reportedAt: nowIso,
+    ...(targetStatus === "sofocado" ? { extinguishedAt: nowIso } : {}),
+  };
+
+  const next = [newFire, ...loadFieldFiresLocal()];
+  saveFieldFiresLocal(next);
+  upsertFieldFireInCloud(newFire);
+  renderFieldFiresOnMap();
+
+  measureMode = null;
+  measurePoints = [];
+  measureLayer?.clearLayers();
+  reportFireDrawBtn?.classList.remove("active");
+  saveFireActiveBtn?.classList.add("hidden");
+  saveFireExtinguishedBtn?.classList.add("hidden");
+  measureClearBtn?.classList.add("hidden");
+  if (measureResultEl) {
+    measureResultEl.textContent =
+      targetStatus === "sofocado"
+        ? `✅ Área sofocada guardada (${newFire.areaHa} ha)`
+        : `🔥 Incendio reportado guardado (${newFire.areaHa} ha)`;
+    measureResultEl.classList.remove("hidden");
+  }
+  const mapEl = document.getElementById("map");
+  if (mapEl) mapEl.style.cursor = "";
+}
+
+saveFireActiveBtn?.addEventListener("click", () => handleSaveFieldFire("activo"));
+saveFireExtinguishedBtn?.addEventListener("click", () => handleSaveFieldFire("sofocado"));
+
+function initFieldFiresSync() {
+  renderFieldFiresOnMap();
+  if (!firestoreDb) return;
+  firestoreDb.collection("field_fires").onSnapshot(
+    (snapshot) => {
+      const items = snapshot.docs.map((doc) => ({ id: doc.id, ...doc.data() }));
+      items.sort((a, b) => String(b.reportedAt || "").localeCompare(String(a.reportedAt || "")));
+      saveFieldFiresLocal(items);
+      renderFieldFiresOnMap();
+    },
+    () => {
+      // Mantiene caché local si hay fallo temporal de red
+    }
+  );
+}
+
+initFieldFiresSync();

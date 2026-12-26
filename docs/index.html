@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=50" />
+  <link rel="stylesheet" href="./styles.css?v=51" />
 </head>
 <body>
   <header class="topbar">
@@ -124,6 +124,9 @@
       <div class="measure-toolbar" role="toolbar" aria-label="Herramientas de medición">
         <button id="measureDistBtn" type="button" class="btn-small">📏 Medir Distancia</button>
         <button id="measureAreaBtn" type="button" class="btn-small">📐 Medir Área</button>
+        <button id="reportFireDrawBtn" type="button" class="btn-small" style="color:#fca5a5;">🔥 Reportar / Sofocar</button>
+        <button id="saveFireActiveBtn" type="button" class="btn-small hidden" style="color:#fca5a5;">🔥 Guardar Activo</button>
+        <button id="saveFireExtinguishedBtn" type="button" class="btn-small hidden" style="color:#86efac;">✅ Guardar Área Sofocada</button>
         <button id="measureSaveBtn" type="button" class="btn-small hidden">✓ Fijar Trazo</button>
         <button id="measureClearBtn" type="button" class="btn-remove hidden">Limpiar Todo</button>
         <span id="measureResult" class="measure-result hidden"></span>
@@ -340,6 +343,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin=""></script>
-  <script src="./app.js?v=50"></script>
+  <script src="./app.js?v=51"></script>
 </body>
 </html>

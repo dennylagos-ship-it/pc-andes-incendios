@@ -34,6 +34,26 @@ service cloud.firestore {
     //         - hectares: number (required, 0..1000000)
     //         - note: string (optional, 0..500 chars)
     //
+    // Collection: field_fires
+    // Document ID: {fireId} (1..100 chars)
+    // Access Pattern: Public read (get, list) and unauthenticated
+    //   create/update/delete from GitHub Pages with strict schema, enum,
+    //   type, range, and size validation.
+    // Fields:
+    //   - id: string (optional, 1..100 chars, must equal fireId if present, immutable)
+    //   - title: string (required, 1..200 chars)
+    //   - state: string (required, enum: ['Táchira', 'Mérida', 'Trujillo'])
+    //   - status: string (required, enum: ['activo', 'sofocado'])
+    //   - areaHa: number (required, 0..1000000)
+    //   - centerLat: number (required, -90..90)
+    //   - centerLon: number (required, -180..180)
+    //   - polygon: list<map> (required, max 200 items; first 60 items strictly validated)
+    //       Each item map:
+    //         - lat: number (required, -90..90)
+    //         - lon: number (required, -180..180)
+    //   - reportedAt: string (required, 10..40 chars, ISO date/datetime)
+    //   - extinguishedAt: string (optional, empty string or 10..40 chars, ISO date/datetime)
+    //
     // All other collections: Denied by default.
     //
     // ===============================================================
@@ -149,6 +169,44 @@ service cloud.firestore {
         (items.size() <= 50 || isValidDailyProgressSlice10(items, 50));
     }
 
+    // Validate a single polygon coordinate map
+    function isValidPolygonPoint(pt) {
+      return pt is map &&
+        pt.keys().hasAll(['lat', 'lon']) &&
+        pt.keys().hasOnly(['lat', 'lon']) &&
+        pt.lat is number &&
+        pt.lat >= -90 &&
+        pt.lat <= 90 &&
+        pt.lon is number &&
+        pt.lon >= -180 &&
+        pt.lon <= 180;
+    }
+
+    // Validate a slice of up to 10 polygon points starting at offset
+    function isValidPolygonSlice10(pts, offset) {
+      return (pts.size() <= offset + 0 || isValidPolygonPoint(pts[offset + 0])) &&
+        (pts.size() <= offset + 1 || isValidPolygonPoint(pts[offset + 1])) &&
+        (pts.size() <= offset + 2 || isValidPolygonPoint(pts[offset + 2])) &&
+        (pts.size() <= offset + 3 || isValidPolygonPoint(pts[offset + 3])) &&
+        (pts.size() <= offset + 4 || isValidPolygonPoint(pts[offset + 4])) &&
+        (pts.size() <= offset + 5 || isValidPolygonPoint(pts[offset + 5])) &&
+        (pts.size() <= offset + 6 || isValidPolygonPoint(pts[offset + 6])) &&
+        (pts.size() <= offset + 7 || isValidPolygonPoint(pts[offset + 7])) &&
+        (pts.size() <= offset + 8 || isValidPolygonPoint(pts[offset + 8])) &&
+        (pts.size() <= offset + 9 || isValidPolygonPoint(pts[offset + 9]));
+    }
+
+    // Validate polygon list (max 200 items, first 60 items strictly validated)
+    function isValidPolygonList(pts) {
+      return isValidList(pts, 200) &&
+        (pts.size() <= 0 || isValidPolygonSlice10(pts, 0)) &&
+        (pts.size() <= 10 || isValidPolygonSlice10(pts, 10)) &&
+        (pts.size() <= 20 || isValidPolygonSlice10(pts, 20)) &&
+        (pts.size() <= 30 || isValidPolygonSlice10(pts, 30)) &&
+        (pts.size() <= 40 || isValidPolygonSlice10(pts, 40)) &&
+        (pts.size() <= 50 || isValidPolygonSlice10(pts, 50));
+    }
+
     // ===============================================================
     // Domain Validators (Used on BOTH create and update)
     // ===============================================================
@@ -207,6 +265,54 @@ service cloud.firestore {
         isValidDailyProgressList(data.dailyProgress);
     }
 
+    function isValidFieldFire(data, fireId) {
+      let requiredFields = [
+        'title',
+        'state',
+        'status',
+        'areaHa',
+        'centerLat',
+        'centerLon',
+        'polygon',
+        'reportedAt'
+      ];
+      let allowedFields = [
+        'id',
+        'title',
+        'state',
+        'status',
+        'areaHa',
+        'centerLat',
+        'centerLon',
+        'polygon',
+        'reportedAt',
+        'extinguishedAt'
+      ];
+      let allowedStates = ['Táchira', 'Mérida', 'Trujillo'];
+      let allowedStatuses = ['activo', 'sofocado'];
+
+      return hasRequiredFields(requiredFields) &&
+        hasOnlyAllowedFields(allowedFields) &&
+        (!('id' in data) || (isValidStringValue(data.id, 1, 100) && data.id == fireId)) &&
+        validStringLength('title', 1, 200) &&
+        data.state is string &&
+        data.state in allowedStates &&
+        data.status is string &&
+        data.status in allowedStatuses &&
+        data.areaHa is number &&
+        data.areaHa >= 0 &&
+        data.areaHa <= 1000000 &&
+        data.centerLat is number &&
+        data.centerLat >= -90 &&
+        data.centerLat <= 90 &&
+        data.centerLon is number &&
+        data.centerLon >= -180 &&
+        data.centerLon <= 180 &&
+        isValidPolygonList(data.polygon) &&
+        isValidIsoDateOrDateTime(data.reportedAt) &&
+        (!('extinguishedAt' in data) || data.extinguishedAt == "" || isValidIsoDateOrDateTime(data.extinguishedAt));
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -218,6 +324,18 @@ service cloud.firestore {
         isValidEventResponse(request.resource.data, eventId);
       allow update: if isValidStringValue(eventId, 1, 100) &&
         isValidEventResponse(request.resource.data, eventId) &&
+        (!('id' in resource.data) ||
+          ('id' in request.resource.data && request.resource.data.id == resource.data.id));
+      allow delete: if true;
+    }
+
+    // Public field fire perimeter & status registry (GitHub Pages without login)
+    match /field_fires/{fireId} {
+      allow get, list: if true;
+      allow create: if isValidStringValue(fireId, 1, 100) &&
+        isValidFieldFire(request.resource.data, fireId);
+      allow update: if isValidStringValue(fireId, 1, 100) &&
+        isValidFieldFire(request.resource.data, fireId) &&
         (!('id' in resource.data) ||
           ('id' in request.resource.data && request.resource.data.id == resource.data.id));
       allow delete: if true;

@@ -9,7 +9,7 @@
     href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
     crossorigin=""
   />
-  <link rel="stylesheet" href="./styles.css?v=51" />
+  <link rel="stylesheet" href="./styles.css?v=52" />
 </head>
 <body>
   <header class="topbar">
@@ -122,13 +122,14 @@
     <section class="map-panel">
       <div id="map" aria-label="Mapa de riesgo de incendios en los Andes venezolanos"></div>
       <div class="measure-toolbar" role="toolbar" aria-label="Herramientas de medición">
-        <button id="measureDistBtn" type="button" class="btn-small">📏 Medir Distancia</button>
-        <button id="measureAreaBtn" type="button" class="btn-small">📐 Medir Área</button>
-        <button id="reportFireDrawBtn" type="button" class="btn-small" style="color:#fca5a5;">🔥 Reportar / Sofocar</button>
+        <button id="measureDistBtn" type="button" class="btn-small">📏 Distancia</button>
+        <button id="measureAreaBtn" type="button" class="btn-small">📐 Área</button>
+        <button id="drawSofocadoBtn" type="button" class="btn-small" style="color:#86efac;">✅ Trazar Área Sofocada</button>
+        <button id="reportFireDrawBtn" type="button" class="btn-small" style="color:#fca5a5;">🔥 Reportar Activo</button>
         <button id="saveFireActiveBtn" type="button" class="btn-small hidden" style="color:#fca5a5;">🔥 Guardar Activo</button>
-        <button id="saveFireExtinguishedBtn" type="button" class="btn-small hidden" style="color:#86efac;">✅ Guardar Área Sofocada</button>
+        <button id="saveFireExtinguishedBtn" type="button" class="btn-small hidden" style="color:#86efac;">✅ Guardar Sofocada</button>
         <button id="measureSaveBtn" type="button" class="btn-small hidden">✓ Fijar Trazo</button>
-        <button id="measureClearBtn" type="button" class="btn-remove hidden">Limpiar Todo</button>
+        <button id="measureClearBtn" type="button" class="btn-remove hidden">Limpiar</button>
         <span id="measureResult" class="measure-result hidden"></span>
       </div>
       <div id="mapIncidentOverlay" class="map-overlay hidden" role="dialog" aria-label="Resumen de respuesta del incendio">
@@ -343,6 +344,6 @@
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore-compat.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js" crossorigin=""></script>
-  <script src="./app.js?v=51"></script>
+  <script src="./app.js?v=52"></script>
 </body>
 </html>

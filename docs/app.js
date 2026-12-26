@@ -3269,6 +3269,7 @@ if (gpsPerimeterInput) {
 // ==========================================
 const measureDistBtn = document.getElementById("measureDistBtn");
 const measureAreaBtn = document.getElementById("measureAreaBtn");
+const drawSofocadoBtn = document.getElementById("drawSofocadoBtn");
 const reportFireDrawBtn = document.getElementById("reportFireDrawBtn");
 const saveFireActiveBtn = document.getElementById("saveFireActiveBtn");
 const saveFireExtinguishedBtn = document.getElementById("saveFireExtinguishedBtn");
@@ -3327,7 +3328,9 @@ function setMeasureMode(mode) {
         mode === "distance"
           ? "Haz clic en el mapa para medir distancia..."
           : mode === "reportFire"
-          ? "Haz clic en 3+ puntos del área del incendio (o 1 punto) y guarda..."
+          ? "Haz clic en 3+ puntos del incendio activo y guarda..."
+          : mode === "drawSofocado"
+          ? "Haz clic en 3+ puntos para trazar el área sofocada..."
           : "Haz clic en 3+ puntos para medir área...";
       measureResultEl.classList.remove("hidden");
     }
@@ -3337,6 +3340,7 @@ function setMeasureMode(mode) {
   measureDistBtn?.classList.toggle("active", measureMode === "distance");
   measureAreaBtn?.classList.toggle("active", measureMode === "area");
   reportFireDrawBtn?.classList.toggle("active", measureMode === "reportFire");
+  drawSofocadoBtn?.classList.toggle("active", measureMode === "drawSofocado");
   const mapEl = document.getElementById("map");
   if (mapEl) mapEl.style.cursor = measureMode ? "crosshair" : "";
   updateMeasurementDraw();
@@ -3362,9 +3366,9 @@ function drawMeasurementShape(item, isCompleted) {
       dashArray: isCompleted ? undefined : "6, 4",
       interactive: false,
     }).addTo(measureLayer);
-  } else if ((item.type === "area" || item.type === "reportFire") && item.points.length >= 3) {
-    const fColor = item.type === "reportFire" ? "#ef4444" : "#fbbf24";
-    const bColor = item.type === "reportFire" ? "#dc2626" : color;
+  } else if ((item.type === "area" || item.type === "reportFire" || item.type === "drawSofocado") && item.points.length >= 3) {
+    const fColor = item.type === "reportFire" ? "#ef4444" : item.type === "drawSofocado" ? "#22c55e" : "#fbbf24";
+    const bColor = item.type === "reportFire" ? "#dc2626" : item.type === "drawSofocado" ? "#16a34a" : color;
     L.polygon(item.points, {
       color: bColor,
       weight: 2.5,
@@ -3402,10 +3406,11 @@ function updateMeasurementDraw() {
   const canSave =
     (measureMode === "distance" && measurePoints.length >= 2) ||
     (measureMode === "area" && measurePoints.length >= 3);
-  const canSaveFire = measureMode === "reportFire" && measurePoints.length >= 1;
+  const canSaveActive = measureMode === "reportFire" && measurePoints.length >= 1;
+  const canSaveSofocado = measureMode === "drawSofocado" && measurePoints.length >= 3;
   measureSaveBtn?.classList.toggle("hidden", !canSave);
-  saveFireActiveBtn?.classList.toggle("hidden", !canSaveFire);
-  saveFireExtinguishedBtn?.classList.toggle("hidden", !canSaveFire);
+  saveFireActiveBtn?.classList.toggle("hidden", !canSaveActive);
+  saveFireExtinguishedBtn?.classList.toggle("hidden", !canSaveSofocado);
   measureClearBtn?.classList.toggle(
     "hidden",
     !measureMode && completedMeasurements.length === 0 && measurePoints.length === 0
@@ -3423,15 +3428,21 @@ function updateMeasurementDraw() {
       measureResultEl.textContent = `Actual: ${ha.toFixed(2)} ha (${(ha / 100).toFixed(3)} km²) • Fijas: ${completedMeasurements.length}`;
       measureResultEl.classList.remove("hidden");
     }
-  } else if (measureMode === "reportFire" && measurePoints.length >= 3) {
+  } else if ((measureMode === "reportFire" || measureMode === "drawSofocado") && measurePoints.length >= 3) {
     const ha = polygonAreaHectares(measurePoints);
     if (measureResultEl) {
-      measureResultEl.textContent = `Área trazada: ${ha.toFixed(2)} ha (${measurePoints.length} vértices)`;
+      measureResultEl.textContent =
+        measureMode === "drawSofocado"
+          ? `Área sofocada: ${ha.toFixed(2)} ha (${measurePoints.length} puntos)`
+          : `Área trazada: ${ha.toFixed(2)} ha (${measurePoints.length} vértices)`;
       measureResultEl.classList.remove("hidden");
     }
-  } else if (measureMode === "reportFire" && measurePoints.length >= 1) {
+  } else if ((measureMode === "reportFire" || measureMode === "drawSofocado") && measurePoints.length >= 1) {
     if (measureResultEl) {
-      measureResultEl.textContent = `Ubicación marcada (${measurePoints.length} pto). Agrega más puntos para trazar área o guarda.`;
+      measureResultEl.textContent =
+        measureMode === "drawSofocado"
+          ? `Punto ${measurePoints.length}/3 — sigue marcando el perímetro sofocado...`
+          : `Ubicación marcada (${measurePoints.length} pto). Agrega más puntos para trazar área o guarda.`;
       measureResultEl.classList.remove("hidden");
     }
   } else if (completedMeasurements.length > 0 && !measureMode && measureResultEl) {
@@ -3450,6 +3461,7 @@ if (HAS_LEAFLET && map) {
 
 measureDistBtn?.addEventListener("click", () => setMeasureMode("distance"));
 measureAreaBtn?.addEventListener("click", () => setMeasureMode("area"));
+drawSofocadoBtn?.addEventListener("click", () => setMeasureMode("drawSofocado"));
 reportFireDrawBtn?.addEventListener("click", () => setMeasureMode("reportFire"));
 measureSaveBtn?.addEventListener("click", () => {
   if (finalizeCurrentMeasurement()) {
@@ -4030,6 +4042,7 @@ function handleSaveFieldFire(targetStatus) {
   measurePoints = [];
   measureLayer?.clearLayers();
   reportFireDrawBtn?.classList.remove("active");
+  drawSofocadoBtn?.classList.remove("active");
   saveFireActiveBtn?.classList.add("hidden");
   saveFireExtinguishedBtn?.classList.add("hidden");
   measureClearBtn?.classList.add("hidden");

@@ -1581,9 +1581,10 @@ function renderResponseModule() {
     const metaItems = [
       `Activación: ${formatDateTimeShort(ev.activationTime)}`,
       `Llegada: ${formatDateTimeShort(ev.arrivalTime)}`,
+      ev.closingTime ? `Culminación: ${formatDateTimeShort(ev.closingTime)}` : null,
       `Combatientes: ${ev.fighters} (${evWorkHours}h → ${evManHours.toFixed(1)} h-h)`,
       `Unidades: ${ev.units}`,
-    ];
+    ].filter(Boolean);
     for (const m of metaItems) {
       const span = document.createElement("span");
       span.textContent = m;
@@ -1920,10 +1921,11 @@ async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints
       `Combatientes en sitio: ${totalFighters} | Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
+      latest.closingTime ? `Hora culminación: ${formatDateTimeShort(latest.closingTime)}` : null,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
       `Superficie combatida (este evento): ${totalCombatHa.toFixed(1)} ha`,
-    ];
+    ].filter(Boolean);
     for (const line of lines) {
       const div = document.createElement("div");
       div.textContent = line;
@@ -2465,11 +2467,12 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
       `Jurisdicción: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
       `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})`,
+      latest.closingTime ? `Hora de culminación: ${formatDateTimeShort(latest.closingTime)}` : null,
       `Combatientes desplegados: ${totalFighters} efectivos  |  Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
       `Superficie combatida acumulada: ${totalCombatHa.toFixed(1)} ha`,
-    ], "#38bdf8");
+    ].filter(Boolean), "#38bdf8");
   } else {
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
       `Estado ${hotspot.state}: Sin brigadas registradas aún en bitácora.`,
@@ -2508,7 +2511,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `📐 *Área afectada:* ~${areaHa} ha (${pixelCount} focos)\n` +
     `⚠️ *Riesgo:* ${hotspot.risk.level} | 🌡️ ${hotspot.weather.temperature_c}°C | 💧 ${hotspot.weather.humidity_pct}% | 💨 ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}\n` +
     (matchingEvents && matchingEvents.length > 0
-      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)} | Unidades: ${matchingEvents[0].units}`
+      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)}${matchingEvents[0].closingTime ? ` | Culminación: ${formatDateTimeShort(matchingEvents[0].closingTime)}` : ""} | Unidades: ${matchingEvents[0].units}`
       : "");
 
   if (shareWhatsApp) {

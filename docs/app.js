@@ -3935,11 +3935,24 @@ function renderFieldFiresOnMap() {
     popupEl.appendChild(titleEl);
 
     const towns = nearestMainTowns(fire.centerLat, fire.centerLon, 3);
+    const basinInfo = inferAndeanBasin(fire.centerLat, fire.centerLon);
+    const linkedEvents = loadResponseEvents().filter((ev) => {
+      if (ev.hotspotId && ev.hotspotId === fire.id) return true;
+      if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
+        return haversineKm(ev.hotspotLat, ev.hotspotLon, fire.centerLat, fire.centerLon) <= 6.0;
+      }
+      return false;
+    });
+
     const infoLines = [
       `Estado: ${fire.state} | Área: ${Number(fire.areaHa).toFixed(2)} ha`,
+      `Cuenca: ${basinInfo.name}`,
       `Reportado: ${formatDateTimeShort(fire.reportedAt)}`,
       fire.extinguishedAt ? `Sofocado: ${formatDateTimeShort(fire.extinguishedAt)}` : null,
       `Cerca de: ${towns.map((t) => `${t.name} (${t.distance_km} km)`).join(", ")}`,
+      linkedEvents.length > 0
+        ? `Despliegue: ${linkedEvents[0].fighters} comb. (${calcManHours(linkedEvents[0]).toFixed(1)} h-h) • ${linkedEvents[0].units}`
+        : "Despliegue: Sin brigadas vinculadas aún",
     ].filter(Boolean);
 
     for (const ln of infoLines) {
@@ -3950,15 +3963,69 @@ function renderFieldFiresOnMap() {
 
     const btnRow = document.createElement("div");
     btnRow.style.display = "flex";
-    btnRow.style.gap = "0.4rem";
+    btnRow.style.flexWrap = "wrap";
+    btnRow.style.gap = "0.35rem";
     btnRow.style.marginTop = "0.45rem";
+
+    const deployBtn = document.createElement("button");
+    deployBtn.type = "button";
+    deployBtn.className = "btn-small";
+    deployBtn.textContent = "+ Registrar despliegue";
+    deployBtn.addEventListener("click", () => {
+      linkedHotspot = {
+        id: fire.id,
+        lat: fire.centerLat,
+        lon: fire.centerLon,
+        zone: fire.title,
+      };
+      if (linkedHotspotBadge) {
+        linkedHotspotBadge.textContent = `Vinculado a área: ${fire.title} (${fire.areaHa} ha)`;
+        linkedHotspotBadge.classList.remove("hidden");
+      }
+      const nameInput = document.getElementById("respEventName");
+      const stateInput = document.getElementById("respState");
+      const haInput = document.getElementById("respTodayHa");
+      if (nameInput) nameInput.value = fire.title;
+      if (stateInput) {
+        stateInput.value = fire.state;
+        populateMunicipalities(fire.state);
+      }
+      if (haInput) haInput.value = Number(fire.areaHa).toFixed(1);
+      document.getElementById("responseForm")?.scrollIntoView({ behavior: "smooth" });
+    });
+    btnRow.appendChild(deployBtn);
+
+    const pngBtn = document.createElement("button");
+    pngBtn.type = "button";
+    pngBtn.className = "btn-small";
+    pngBtn.textContent = "Resumen / WhatsApp";
+    pngBtn.addEventListener("click", async () => {
+      const weather = await fetchOpenMeteoClient(fire.centerLat, fire.centerLon);
+      const syntheticHotspot = {
+        id: fire.id,
+        lat: fire.centerLat,
+        lon: fire.centerLon,
+        state: fire.state,
+        zone: `${fire.title} (${isSofocado ? "SOFOCADO" : "ACTIVO"})`,
+        frp: 15,
+        satellite: "Registro de Campo PC",
+        acq_date: (fire.reportedAt || "").slice(0, 10),
+        acq_datetime: formatDateTimeShort(fire.reportedAt),
+        weather,
+        risk: { level: isSofocado ? "Bajo" : "Alto", score: isSofocado ? 20 : 65 },
+        nearest_protected: nearestProtectedArea(fire.centerLat, fire.centerLon),
+        nearest_towns: towns,
+      };
+      showMapIncidentOverlay(syntheticHotspot, fire.areaHa, 1, latLngs, [fire.id]);
+    });
+    btnRow.appendChild(pngBtn);
 
     if (!isSofocado) {
       const sofocarBtn = document.createElement("button");
       sofocarBtn.type = "button";
       sofocarBtn.className = "btn-small";
       sofocarBtn.style.color = "#15803d";
-      sofocarBtn.textContent = "✅ Marcar Área Sofocada";
+      sofocarBtn.textContent = "✅ Marcar Sofocada";
       sofocarBtn.addEventListener("click", () => {
         const nowIso = new Date().toISOString().slice(0, 16);
         const updatedFire = { ...fire, status: "sofocado", extinguishedAt: nowIso };

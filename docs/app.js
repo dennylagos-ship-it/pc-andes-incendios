@@ -1487,6 +1487,9 @@ function renderResponseModule() {
   if (manHoursEl) manHoursEl.textContent = `${totalManHours.toFixed(1)} h-h`;
 
   responseListEl.replaceChildren();
+  if (typeof renderFieldFiresOnMap === "function") {
+    renderFieldFiresOnMap();
+  }
 
   for (const ev of events) {
     const card = document.createElement("article");
@@ -3983,13 +3986,20 @@ function renderFieldFiresOnMap() {
 
     const towns = nearestMainTowns(fire.centerLat, fire.centerLon, 3);
     const basinInfo = inferAndeanBasin(fire.centerLat, fire.centerLon);
-    const linkedEvents = loadResponseEvents().filter((ev) => {
-      if (ev.hotspotId && ev.hotspotId === fire.id) return true;
-      if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
-        return haversineKm(ev.hotspotLat, ev.hotspotLon, fire.centerLat, fire.centerLon) <= 6.0;
-      }
-      return false;
-    });
+    const linkedEvents = loadResponseEvents()
+      .filter((ev) => {
+        if (ev.hotspotId && ev.hotspotId === fire.id) return true;
+        if (typeof ev.hotspotLat === "number" && typeof ev.hotspotLon === "number") {
+          return haversineKm(ev.hotspotLat, ev.hotspotLon, fire.centerLat, fire.centerLon) <= 6.0;
+        }
+        return false;
+      })
+      .sort((a, b) => {
+        const aExact = a.hotspotId === fire.id ? 1 : 0;
+        const bExact = b.hotspotId === fire.id ? 1 : 0;
+        if (bExact !== aExact) return bExact - aExact;
+        return String(b.activationTime || "").localeCompare(String(a.activationTime || ""));
+      });
 
     const infoLines = [
       `Estado: ${fire.state} | Área: ${Number(fire.areaHa).toFixed(2)} ha`,

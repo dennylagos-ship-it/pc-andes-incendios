@@ -18,9 +18,10 @@ service cloud.firestore {
     //   - eventName: string (required, 1..200 chars) - incident/sector name
     //   - state: string (required, enum: ['Táchira', 'Mérida', 'Trujillo'])
     //   - municipality: string (required, 1..100 chars)
-    //   - parish: string (required, 1..100 chars)
+    //   - parish: string (optional, 0..100 chars)
     //   - activationTime: string (required, 10..40 chars, ISO date/datetime)
-    //   - arrivalTime: string (required, 10..40 chars, ISO date/datetime)
+    //   - arrivalTime: string (optional, empty string or 10..40 chars, ISO date/datetime)
+    //   - departureTime: string (optional, empty string or 10..40 chars, ISO date/datetime)
     //   - closingTime: string (optional, empty string or 10..40 chars, ISO date/datetime)
     //   - fighters: int (required, 1..5000) - combatant count
     //   - units: string (required, 1..400 chars) - deployed units description
@@ -201,9 +202,7 @@ service cloud.firestore {
         'eventName',
         'state',
         'municipality',
-        'parish',
         'activationTime',
-        'arrivalTime',
         'fighters',
         'units',
         'organisms',
@@ -217,6 +216,7 @@ service cloud.firestore {
         'parish',
         'activationTime',
         'arrivalTime',
+        'departureTime',
         'closingTime',
         'fighters',
         'units',
@@ -235,9 +235,10 @@ service cloud.firestore {
         data.state is string &&
         data.state in allowedStates &&
         validStringLength('municipality', 1, 100) &&
-        validStringLength('parish', 1, 100) &&
+        (!('parish' in data) || isValidStringValue(data.parish, 0, 100)) &&
         isValidIsoDateOrDateTime(data.activationTime) &&
-        isValidIsoDateOrDateTime(data.arrivalTime) &&
+        (!('arrivalTime' in data) || data.arrivalTime == "" || isValidIsoDateOrDateTime(data.arrivalTime)) &&
+        (!('departureTime' in data) || data.departureTime == "" || isValidIsoDateOrDateTime(data.departureTime)) &&
         (!('closingTime' in data) || data.closingTime == "" || isValidIsoDateOrDateTime(data.closingTime)) &&
         data.fighters is int &&
         data.fighters >= 1 &&

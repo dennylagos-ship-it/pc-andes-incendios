@@ -1458,9 +1458,13 @@ function setDefaultFormDates() {
   const todayStr = localIso.slice(0, 10);
   if (respTodayDateInput) respTodayDateInput.value = todayStr;
   const actInput = document.getElementById("respActivationTime");
+  const depInput = document.getElementById("respDepartureTime");
   const arrInput = document.getElementById("respArrivalTime");
+  const closeInput = document.getElementById("respClosingTime");
   if (actInput && !actInput.value) actInput.value = localIso;
-  if (arrInput && !arrInput.value) arrInput.value = localIso;
+  if (depInput && !depInput.value) depInput.value = localIso;
+  if (arrInput) arrInput.value = "";
+  if (closeInput) closeInput.value = "";
 }
 
 function renderResponseModule() {
@@ -1580,7 +1584,8 @@ function renderResponseModule() {
     meta.className = "event-meta";
     const metaItems = [
       `Activación: ${formatDateTimeShort(ev.activationTime)}`,
-      `Llegada: ${formatDateTimeShort(ev.arrivalTime)}`,
+      ev.departureTime ? `Salida: ${formatDateTimeShort(ev.departureTime)}` : null,
+      ev.arrivalTime ? `Llegada: ${formatDateTimeShort(ev.arrivalTime)}` : "Estado: En tránsito / sin llegada",
       ev.closingTime ? `Culminación: ${formatDateTimeShort(ev.closingTime)}` : null,
       `Combatientes: ${ev.fighters} (${evWorkHours}h → ${evManHours.toFixed(1)} h-h)`,
       `Unidades: ${ev.units}`,
@@ -1653,6 +1658,8 @@ function startEditResponse(ev) {
   document.getElementById("respParish").value = ev.parish || "";
   document.getElementById("respEventName").value = ev.eventName || "";
   document.getElementById("respActivationTime").value = ev.activationTime || "";
+  const depInput = document.getElementById("respDepartureTime");
+  if (depInput) depInput.value = ev.departureTime || "";
   document.getElementById("respArrivalTime").value = ev.arrivalTime || "";
   const closeInput = document.getElementById("respClosingTime");
   if (closeInput) closeInput.value = ev.closingTime || "";
@@ -1693,6 +1700,8 @@ responseForm.addEventListener("submit", (e) => {
   const todayDate = document.getElementById("respTodayDate").value || new Date().toISOString().slice(0, 10);
   const selectedState = document.getElementById("respState").value;
 
+  const departureTime = document.getElementById("respDepartureTime")?.value || "";
+  const arrivalTime = document.getElementById("respArrivalTime")?.value || "";
   const closingTime = document.getElementById("respClosingTime")?.value || "";
 
   const current = loadResponseEvents();
@@ -1711,7 +1720,8 @@ responseForm.addEventListener("submit", (e) => {
       municipality: document.getElementById("respMunicipality").value,
       parish: document.getElementById("respParish").value.trim(),
       activationTime: document.getElementById("respActivationTime").value,
-      arrivalTime: document.getElementById("respArrivalTime").value,
+      ...(departureTime ? { departureTime } : {}),
+      ...(arrivalTime ? { arrivalTime } : {}),
       ...(closingTime ? { closingTime } : {}),
       fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
       units: document.getElementById("respUnits").value.trim(),
@@ -1732,7 +1742,8 @@ responseForm.addEventListener("submit", (e) => {
       municipality: document.getElementById("respMunicipality").value,
       parish: document.getElementById("respParish").value.trim(),
       activationTime: document.getElementById("respActivationTime").value,
-      arrivalTime: document.getElementById("respArrivalTime").value,
+      ...(departureTime ? { departureTime } : {}),
+      ...(arrivalTime ? { arrivalTime } : {}),
       ...(closingTime ? { closingTime } : {}),
       fighters: parseInt(document.getElementById("respFighters").value, 10) || 1,
       units: document.getElementById("respUnits").value.trim(),
@@ -1913,18 +1924,19 @@ async function showMapIncidentOverlay(hotspot, areaHa, pixelCount, contourPoints
       0
     );
     const latest = matching[0];
-    const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+    const respDur = latest.arrivalTime ? formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime)) : null;
     const totalManHours = matching.reduce((s, ev) => s + calcManHours(ev), 0);
 
     const lines = [
       `Ubicación: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Combatientes en sitio: ${totalFighters} | Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Hora activación: ${formatDateTimeShort(latest.activationTime)}`,
-      `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})`,
+      latest.departureTime ? `Hora salida: ${formatDateTimeShort(latest.departureTime)}` : null,
+      latest.arrivalTime ? `Hora llegada: ${formatDateTimeShort(latest.arrivalTime)} (${respDur})` : null,
       latest.closingTime ? `Hora culminación: ${formatDateTimeShort(latest.closingTime)}` : null,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
-      `Superficie combatida (este evento): ${totalCombatHa.toFixed(1)} ha`,
+      totalCombatHa > 0 ? `Superficie combatida (este evento): ${totalCombatHa.toFixed(1)} ha` : null,
     ].filter(Boolean);
     for (const line of lines) {
       const div = document.createElement("div");
@@ -2467,18 +2479,19 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
       0
     );
     const latest = matchingEvents[0];
-    const respDur = formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime));
+    const respDur = latest.arrivalTime ? formatDuration(calcResponseMinutes(latest.activationTime, latest.arrivalTime)) : null;
     const totalManHours = matchingEvents.reduce((s, ev) => s + calcManHours(ev), 0);
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
       `Evento: ${latest.eventName}`,
       `Jurisdicción: ${latest.state}${latest.municipality ? ` • Mun. ${latest.municipality}` : ""}${latest.parish ? ` • Parr. ${latest.parish}` : ""}`,
       `Hora de activación: ${formatDateTimeShort(latest.activationTime)}`,
-      `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})`,
+      latest.departureTime ? `Hora de salida: ${formatDateTimeShort(latest.departureTime)}` : null,
+      latest.arrivalTime ? `Hora de llegada al sitio: ${formatDateTimeShort(latest.arrivalTime)} (Resp: ${respDur})` : null,
       latest.closingTime ? `Hora de culminación: ${formatDateTimeShort(latest.closingTime)}` : null,
       `Combatientes desplegados: ${totalFighters} efectivos  |  Horas-hombre: ${totalManHours.toFixed(1)} h-h`,
       `Unidades: ${latest.units}`,
       `Organismos: ${(latest.organisms || []).join(", ")}`,
-      `Superficie combatida acumulada: ${totalCombatHa.toFixed(1)} ha`,
+      totalCombatHa > 0 ? `Superficie combatida acumulada: ${totalCombatHa.toFixed(1)} ha` : null,
     ].filter(Boolean), "#38bdf8");
   } else {
     drawCard("DESPLIEGUE DE BRIGADAS Y RESPUESTA", [
@@ -2518,7 +2531,7 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `📐 *Área afectada:* ~${areaHa} ha (${pixelCount} focos)\n` +
     `⚠️ *Riesgo:* ${hotspot.risk.level} | 🌡️ ${hotspot.weather.temperature_c}°C | 💧 ${hotspot.weather.humidity_pct}% | 💨 ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}\n` +
     (matchingEvents && matchingEvents.length > 0
-      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)}${matchingEvents[0].closingTime ? ` | Culminación: ${formatDateTimeShort(matchingEvents[0].closingTime)}` : ""} | Unidades: ${matchingEvents[0].units}`
+      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)}${matchingEvents[0].departureTime ? ` | Salida: ${formatDateTimeShort(matchingEvents[0].departureTime)}` : ""}${matchingEvents[0].arrivalTime ? ` | Llegada: ${formatDateTimeShort(matchingEvents[0].arrivalTime)}` : ""}${matchingEvents[0].closingTime ? ` | Culminación: ${formatDateTimeShort(matchingEvents[0].closingTime)}` : ""} | Unidades: ${matchingEvents[0].units}`
       : "");
 
   if (shareWhatsApp) {

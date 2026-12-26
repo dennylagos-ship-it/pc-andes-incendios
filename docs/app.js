@@ -2506,9 +2506,8 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     `📐 *Área afectada:* ~${areaHa} ha (${pixelCount} focos)\n` +
     `⚠️ *Riesgo:* ${hotspot.risk.level} | 🌡️ ${hotspot.weather.temperature_c}°C | 💧 ${hotspot.weather.humidity_pct}% | 💨 ${hotspot.weather.wind_speed_kmh} km/h → ${hotspot.weather.wind_to_cardinal}\n` +
     (matchingEvents && matchingEvents.length > 0
-      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)} | Unidades: ${matchingEvents[0].units}\n`
-      : "") +
-    `🔗 Monitor en vivo: https://dennylagos-ship-it.github.io/pc-andes-incendios/`;
+      ? `🚒 *Brigadas:* ${matchingEvents[0].fighters} combatientes | Activación: ${formatDateTimeShort(matchingEvents[0].activationTime)} | Unidades: ${matchingEvents[0].units}`
+      : "");
 
   if (shareWhatsApp) {
     const file = new File([blob], fileName, { type: "image/png" });

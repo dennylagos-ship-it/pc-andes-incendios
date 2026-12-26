@@ -2171,8 +2171,15 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
     new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => {
+        clearTimeout(timer);
+        resolve(img);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
       img.src = url;
     });
 
@@ -2530,9 +2537,12 @@ if (toggleSidebarBtn) {
   toggleSidebarBtn.addEventListener("click", () => {
     const collapsed = document.body.classList.toggle("sidebar-collapsed");
     toggleSidebarBtn.textContent = collapsed ? "Mostrar Panel" : "Ocultar Panel";
-    setTimeout(() => {
+    requestAnimationFrame(() => {
       if (map) map.invalidateSize();
-    }, 150);
+      setTimeout(() => {
+        if (map) map.invalidateSize();
+      }, 300);
+    });
   });
 }
 
@@ -2716,8 +2726,15 @@ async function loadImageAsDataUrl(src, format = "PNG") {
   try {
     const img = await new Promise((resolve, reject) => {
       const i = new Image();
-      i.onload = () => resolve(i);
-      i.onerror = reject;
+      const timer = setTimeout(() => reject(new Error("timeout")), 4000);
+      i.onload = () => {
+        clearTimeout(timer);
+        resolve(i);
+      };
+      i.onerror = (e) => {
+        clearTimeout(timer);
+        reject(e);
+      };
       i.src = src;
     });
     const c = document.createElement("canvas");
@@ -2793,8 +2810,15 @@ async function renderSatelliteSnapshotDataUrl(dayPoints, centerLat, centerLon, d
     new Promise((resolve) => {
       const img = new Image();
       img.crossOrigin = "anonymous";
-      img.onload = () => resolve(img);
-      img.onerror = () => resolve(null);
+      const timer = setTimeout(() => resolve(null), 4000);
+      img.onload = () => {
+        clearTimeout(timer);
+        resolve(img);
+      };
+      img.onerror = () => {
+        clearTimeout(timer);
+        resolve(null);
+      };
       img.src = url;
     });
 
@@ -3341,6 +3365,7 @@ function setMeasureMode(mode) {
   measureAreaBtn?.classList.toggle("active", measureMode === "area");
   reportFireDrawBtn?.classList.toggle("active", measureMode === "reportFire");
   drawSofocadoBtn?.classList.toggle("active", measureMode === "drawSofocado");
+  document.body.classList.toggle("measuring-active", Boolean(measureMode));
   const mapEl = document.getElementById("map");
   if (mapEl) mapEl.style.cursor = measureMode ? "crosshair" : "";
   updateMeasurementDraw();
@@ -3478,6 +3503,9 @@ measureClearBtn?.addEventListener("click", () => {
   measureLayer?.clearLayers();
   measureDistBtn?.classList.remove("active");
   measureAreaBtn?.classList.remove("active");
+  reportFireDrawBtn?.classList.remove("active");
+  drawSofocadoBtn?.classList.remove("active");
+  document.body.classList.remove("measuring-active");
   measureSaveBtn?.classList.add("hidden");
   measureClearBtn?.classList.add("hidden");
   measureResultEl?.classList.add("hidden");
@@ -4110,6 +4138,7 @@ function handleSaveFieldFire(targetStatus) {
   measureLayer?.clearLayers();
   reportFireDrawBtn?.classList.remove("active");
   drawSofocadoBtn?.classList.remove("active");
+  document.body.classList.remove("measuring-active");
   saveFireActiveBtn?.classList.add("hidden");
   saveFireExtinguishedBtn?.classList.add("hidden");
   measureClearBtn?.classList.add("hidden");

@@ -794,6 +794,10 @@ body.sidebar-collapsed .side-panel {
   display: none;
 }
 
+body.measuring-active .leaflet-interactive {
+  pointer-events: none !important;
+}
+
 .app-footer {
   text-align: center;
   padding: 0.75rem 1.25rem 1.25rem;

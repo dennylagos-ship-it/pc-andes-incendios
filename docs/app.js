@@ -2426,13 +2426,28 @@ async function exportIncidentReportImage(hotspot, areaHa, pixelCount, contourPoi
         // Si el usuario cancela o el navegador no soporta archivos, fallback a descarga + wa.me
       }
     }
-    // Fallback para PC: descargar PNG y abrir WhatsApp Web con el texto listo
+    // Fallback para PC: copiar PNG al portapapeles + descargar + abrir WhatsApp Web con texto
+    let copiedToClipboard = false;
+    if (navigator.clipboard && window.ClipboardItem) {
+      try {
+        await navigator.clipboard.write([new window.ClipboardItem({ "image/png": blob })]);
+        copiedToClipboard = true;
+      } catch {
+        copiedToClipboard = false;
+      }
+    }
     const dlUrl = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = dlUrl;
     a.download = fileName;
     a.click();
     URL.revokeObjectURL(dlUrl);
+    if (statusBanner) {
+      statusBanner.textContent = copiedToClipboard
+        ? `Imagen PNG copiada al portapapeles y descargada (${fileName}). En WhatsApp Web presiona Ctrl + V para pegarla.`
+        : `Imagen PNG descargada (${fileName}). Adjúntala en WhatsApp Web junto al mensaje.`;
+      statusBanner.classList.remove("hidden");
+    }
     window.open(`https://wa.me/?text=${encodeURIComponent(summaryText)}`, "_blank", "noopener");
   } else {
     const dlUrl = URL.createObjectURL(blob);
